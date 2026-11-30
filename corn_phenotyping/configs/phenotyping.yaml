@@ -1,0 +1,78 @@
+# Model 3 Plant Phenotyping Configuration
+# Separates structural trait detection from disease classification labels.
+
+version: "1.0.0"
+module_name: "corn_phenotyping"
+
+# Six core structural classes defined for whole-plant phenotyping
+classes:
+  leaf:
+    id: 0
+    display_name: "Leaf Blade / Foliage"
+    model_type: "segmentation"
+    ready: false
+    description: "Corn leaf blades used for canopy coverage and foliar health analysis."
+  stem:
+    id: 1
+    display_name: "Stem / Stalk"
+    model_type: "segmentation"
+    ready: false
+    description: "Main corn stalk used for lodging, diameter and structural integrity estimation."
+  tassel:
+    id: 2
+    display_name: "Tassel"
+    model_type: "segmentation"
+    ready: true
+    checkpoint: "corn_phenotyping/segmentation/checkpoints/tassel_unet_best.pt"
+    description: "Male reproductive organ at the apex indicating tasseling (VT) growth stage."
+  ear:
+    id: 3
+    display_name: "Ear / Cob"
+    model_type: "segmentation"
+    ready: false
+    description: "Female reproductive organ representing primary grain-bearing structure."
+  damaged_region:
+    id: 4
+    display_name: "Damaged / Lesion Region"
+    model_type: "segmentation"
+    ready: false
+    description: "Pathological foliar lesions or abiotic physical tear/breakage."
+  weed:
+    id: 5
+    display_name: "Weed Infestation"
+    model_type: "detection"
+    ready: false
+    description: "Inter-row competing non-crop weed vegetation."
+
+# Confidence and gating thresholds (configurable, no hardcoded values)
+thresholds:
+  tassel_confidence: 0.50
+  leaf_confidence: 0.50
+  stem_confidence: 0.50
+  ear_confidence: 0.50
+  damage_confidence: 0.40
+  weed_confidence: 0.50
+  min_component_area_pixels: 50
+  min_plant_coverage_ratio: 0.05
+  damage_ratio_warning: 0.15   # >15% of foliage damaged flags warning
+  damage_ratio_severe: 0.35    # >35% of foliage damaged flags severe
+
+# Video tracking configuration
+tracking:
+  iou_threshold: 0.30
+  max_lost_frames: 5
+  min_confidence: 0.45
+  min_hits: 2
+
+# Image and frame preprocessing
+preprocessing:
+  target_size: 256
+  keep_aspect_ratio: true
+  normalize:
+    mean: [0.485, 0.456, 0.406]
+    std: [0.229, 0.224, 0.225]
+
+# Logging & diagnostic control
+diagnostics:
+  log_level: "INFO"
+  expose_internal_counts: false  # Internal counts kept for decision engine, omitted from default output

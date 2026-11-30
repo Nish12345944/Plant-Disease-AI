@@ -16,7 +16,9 @@ from __future__ import annotations
 import base64
 import io
 import logging
+import math
 import os
+import re
 import tempfile
 import threading
 import time
@@ -36,6 +38,12 @@ from app.backend.config import (
     MODEL1_CONFIG,
     MODEL2_CHECKPOINT,
     MODEL2_CLASS_MAPPING,
+    MODEL3_CHECKPOINT,
+    MODEL3_CONFIG,
+    MODEL3_1_CHECKPOINT,
+    MODEL3_1_CONFIG,
+    MODEL3_COB_FILL_V2_CHECKPOINT,
+    MODEL3_COB_FILL_V2_CONFIG,
     TEMP_MEDIA_DIR,
     WHISPER_MODEL_SIZE,
 )
@@ -62,7 +70,7 @@ from models.model2_classifier_v4.predict import (
     Model2DiseaseClassifierV4,
     format_disease_name_clean,
 )
-from router.query_router import route_query
+from router.query_router import route_multimodal_query, route_query
 from video.frame_extractor import (
     MAX_VIDEO_SIZE_BYTES,
     VideoSizeExceededError,
@@ -88,6 +96,26 @@ def get_model2() -> Model2DiseaseClassifierV4:
     return model_manager.get_model2()
 
 
+def get_model3():
+    """Retrieve or initialize the cached Model 3 corn phenotyping predictor via SharedModelManager."""
+    return model_manager.get_model3()
+
+
+def get_model3_1():
+    """Retrieve or initialize the cached Model 3.1 YOLOX-S corn cob detector via SharedModelManager."""
+    return model_manager.get_model3_1()
+
+
+def get_model3_cob_fill():
+    """Retrieve or initialize the cached Model 3 Cob-Fill v2 segmentation predictor via SharedModelManager."""
+    return model_manager.get_model3_cob_fill()
+
+
+def unload_model3_cob_fill() -> None:
+    """Completely release Model 3 Cob-Fill v2 predictor from memory."""
+    model_manager.unload_model3_cob_fill()
+
+
 def unload_model1() -> None:
     """Completely release Model 1 neural network from memory."""
     model_manager.unload_model1()
@@ -96,6 +124,11 @@ def unload_model1() -> None:
 def unload_model2() -> None:
     """Completely release Model 2 V4 classifier from memory."""
     model_manager.unload_model2()
+
+
+def unload_model3() -> None:
+    """Completely release Model 3 corn phenotyping predictor from memory."""
+    model_manager.unload_model3()
 
 
 def unload_all_models() -> None:
@@ -109,6 +142,8 @@ def __getattr__(name: str):
         return model_manager.model1
     if name == "_MODEL2_V4":
         return model_manager.model2
+    if name == "_MODEL3":
+        return model_manager.model3
     if name == "_IDX_TO_CLASS":
         return model_manager.idx_to_class
     if name == "_CLASS_TO_IDX":
@@ -240,8 +275,12 @@ def stop_server_microphone() -> dict[str, Any]:
 # Image & Video Inference Services (Model 1 + Model 2 V4 Combined)
 # ---------------------------------------------------------------------------
 
-def process_image_inference(file_bytes: bytes, conf_threshold: float = 0.20) -> dict[str, Any]:
-    """Perform hierarchical Model 1 (Plant Identification) and Model 2 V4 (Crop-Aware Disease Classification) inference
+def process_image_inference(
+    file_bytes: bytes,
+    conf_threshold: float = 0.20,
+    run_model2: bool = True,
+) -> dict[str, Any]:
+    """Perform hierarchical Model 1 (Plant Identification) and optionally Model 2 V4 (Crop-Aware Disease Classification)
     with Plant Image Validation Gate (Safeguard A) and Open-Set Crop Guard (Safeguard B).
     """
     # -----------------------------------------------------------------------
@@ -424,8 +463,65 @@ def process_image_inference(file_bytes: bytes, conf_threshold: float = 0.20) -> 
 
     # -----------------------------------------------------------------------
     # Step 6, 7 & 8: Model 2 V4 Crop-Aware Disease / Healthy Classification
-    # Model 2 is loaded on-demand sequentially only after crop acceptance
+    # Model 2 is loaded on-demand sequentially only when requested and crop accepted
     # -----------------------------------------------------------------------
+    if not run_model2:
+        model2_dict = {
+            "status": "not_requested",
+            "has_disease": False,
+            "primary_disease": None,
+            "primary_disease_slug": None,
+            "primary_disease_id": None,
+            "confidence": 0.0,
+            "percentage": "N/A",
+            "detections_count": 0,
+            "detections": [],
+            "annotated_preview_url": preview_b64,
+            "message": f"Disease classification not requested for {crop_display_label}.",
+        }
+        model1_dict = {
+            "status": crop_guard.status,
+            "crop_status": crop_guard.crop_status,
+            "reason_code": crop_guard.reason_code,
+            "predicted_crop": crop_display_label,
+            "predicted_class": canonical_crop_id,
+            "predicted_label": crop_display_label,
+            "confidence": crop_confidence,
+            "raw_confidence": crop_guard.raw_confidence,
+            "percentage": f"{crop_guard.raw_confidence * 100:.1f}%",
+            "margin": crop_guard.margin,
+            "entropy": crop_guard.entropy,
+            "is_plant": is_plant,
+            "reason": crop_guard.user_message,
+            "message": crop_guard.user_message,
+            "warning": crop_guard.warning,
+            "top3": top_list[:3],
+            "top_k": top_list,
+            "image_size": m1_result.get("image_size"),
+            "preview_url": preview_b64,
+            "validation": validation.to_dict(),
+            "crop_guard": crop_guard.to_dict(),
+        }
+        standardized_diagnosis = {
+            "crop": canonical_crop_id,
+            "crop_display": crop_display_label,
+            "crop_confidence": round(float(crop_confidence), 4),
+            "status": "identified",
+            "disease": None,
+            "disease_confidence": 0.0,
+        }
+        del pil_img
+        release_memory()
+        return {
+            **model1_dict,
+            "model1": model1_dict,
+            "model2": model2_dict,
+            "validation": validation.to_dict(),
+            "crop_guard": crop_guard.to_dict(),
+            "standardized_diagnosis": standardized_diagnosis,
+            "annotated_preview_url": preview_b64,
+        }
+
     m2_res = None
     m2_disease_id = 0
     m2_error: Optional[Exception] = None
@@ -602,6 +698,7 @@ def process_video_inference(
     target_frames: Optional[int] = None,
     sample_fps: Optional[float] = 2.0,
     disease_conf_threshold: float = 0.20,
+    run_model2: bool = True,
 ) -> dict[str, Any]:
     """Execute video inference across representative frames with Model 1 and Model 2 V4."""
     if len(file_bytes) > MAX_VIDEO_SIZE_BYTES:
@@ -664,8 +761,8 @@ def process_video_inference(
             crop_conf = video_crop_guard.confidence
 
         usable_plant_frames = v_res.get("valid_plant_frames", 0)
-        should_run_disease_classification = (
-            video_crop_guard.proceed_to_disease_detection and usable_plant_frames > 0
+        should_run_disease_classification = bool(
+            run_model2 and video_crop_guard.proceed_to_disease_detection and usable_plant_frames > 0
         )
 
         # Multi-frame Model 2 V4 disease classification across valid plant frames
@@ -1071,16 +1168,1392 @@ def process_video_inference(
 
 
 # ---------------------------------------------------------------------------
+# Model 3 Corn Phenotyping Services (Image & Video)
+# ---------------------------------------------------------------------------
+
+def _evaluate_corn_suitability(
+    validation_dict: Optional[dict[str, Any]],
+    crop_guard_dict: Optional[dict[str, Any]],
+) -> tuple[bool, Optional[str], Optional[str], bool]:
+    """Return (can_attempt_m3, rejection_reason, optional_warning, require_ear_override).
+
+    If Safeguard A fails, blocks Model 3 immediately.
+    If Model 1 leaf classifier identifies another crop (e.g. Garlic/Banana), permits Model 3
+    ONLY to check for concrete FCOS corn ear detections (`require_ear_override=True`);
+    if 0 ears are found, rejects cleanly as `not_suitable_for_corn_phenotyping`.
+    """
+    if validation_dict and validation_dict.get("valid") is False:
+        reason = validation_dict.get("message") or "Image failed visual plant quality validation."
+        return False, reason, None, False
+
+    if not crop_guard_dict:
+        return True, None, "Crop identity was not pre-screened; Model 3 results assume corn imagery.", False
+
+    cg_status = crop_guard_dict.get("crop_status")
+    pred_cls = (crop_guard_dict.get("predicted_class") or "").lower()
+    pred_crop = crop_guard_dict.get("predicted_crop") or "Non-corn crop"
+    raw_conf = float(crop_guard_dict.get("raw_confidence") or 0.0)
+    top_cands = crop_guard_dict.get("top_candidates") or []
+
+    if cg_status == "accepted":
+        if pred_cls == "corn":
+            return True, None, None, False
+        reason = (
+            f"Uploaded media was identified as {pred_crop} "
+            f"(confidence {float(crop_guard_dict.get('confidence') or raw_conf) * 100:.1f}%), not Corn. "
+            "Corn Phenotyping Model 3 only supports corn images."
+        )
+        return True, reason, None, True
+
+    corn_in_top2 = any(
+        normalize_crop_id(str(c.get("class_name", ""))) == "corn"
+        for c in top_cands[:2]
+    )
+    if pred_cls == "corn" or corn_in_top2:
+        return (
+            True,
+            None,
+            "Model 1 could not definitively confirm Corn species from leaf texture alone; Model 3 structural metrics assume corn.",
+            False,
+        )
+
+    if top_cands:
+        top1 = top_cands[0]
+        top1_cls = normalize_crop_id(str(top1.get("class_name", ""))) or str(top1.get("class_name", ""))
+        top1_conf = float(top1.get("confidence") or 0.0)
+        if top1_cls and top1_cls != "corn" and top1_conf >= 0.45:
+            reason = (
+                f"Uploaded media does not appear to be suitable corn imagery "
+                f"(Model 1 top candidate: {format_class_name(top1_cls)} at {top1_conf * 100:.1f}%, status: {cg_status})."
+            )
+            return True, reason, None, True
+
+    return (
+        True,
+        None,
+        "Model 1 could not confirm crop species on this close-up/field view; verifying corn structures with Model 3.",
+        False,
+    )
+
+
+def _has_model3_corn_evidence(m3_res: dict[str, Any]) -> bool:
+    """Verify Model 3 detected meaningful corn ear, cob seed, or reproductive features."""
+    if int(m3_res.get("ear_count") or 0) > 0:
+        return True
+    seed_reg = m3_res.get("seed_regions") or {}
+    for k in ("filled_region", "empty_region"):
+        if int((seed_reg.get(k) or {}).get("mask_area_pixels") or 0) >= 60:
+            return True
+    parts = m3_res.get("plant_parts") or {}
+    for k in ("husk", "silk", "tassel"):
+        if int((parts.get(k) or {}).get("mask_area_pixels") or 0) >= 60:
+            return True
+    return False
+
+
+def _screen_image_for_corn_suitability(file_bytes: bytes) -> tuple[bool, Optional[str], Optional[str], bool, Optional[dict[str, Any]], Optional[dict[str, Any]]]:
+    """Run Safeguard A + lightweight Model 1 crop suitability check, unloading Model 1 before Model 3."""
+    validation = validate_plant_image(file_bytes)
+    val_dict = validation.to_dict()
+    if not validation.valid:
+        return False, validation.message, None, False, val_dict, None
+
+    try:
+        m1_model, idx_to_class, _ = get_model1()
+        pil_img = Image.open(io.BytesIO(file_bytes)).convert("RGB")
+        if pil_img.width > 512 or pil_img.height > 512:
+            pil_img.thumbnail((512, 512), Image.Resampling.BILINEAR)
+        with torch.inference_mode():
+            m1_result = predict_image(
+                image_input=pil_img,
+                model=m1_model,
+                idx_to_class=idx_to_class,
+                device=DEVICE,
+                top_k=3,
+                validate_plant=False,
+            )
+        crop_guard = evaluate_crop_acceptance(
+            top_k_list=m1_result.get("top_k", []),
+            raw_probabilities=m1_result.get("all_probabilities"),
+            logits=m1_result.get("logits"),
+            feature_vector=m1_result.get("feature_vector"),
+        )
+        cg_dict = crop_guard.to_dict()
+        del m1_model, pil_img
+    except Exception as exc:
+        logger.warning(f"Model 1 corn suitability screening note: {exc}")
+        cg_dict = None
+    finally:
+        if model_manager.is_sequential_swapping_enabled:
+            model_manager.unload_model1()
+        else:
+            release_memory()
+
+    ok, rej, warn, req_ear = _evaluate_corn_suitability(val_dict, cg_dict)
+    return ok, rej, warn, req_ear, val_dict, cg_dict
+
+
+def process_model3_image_inference(
+    file_bytes: bytes,
+    existing_image_result: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """Run Unified Corn Model 3 inference on an uploaded image with suitability gating and memory safety."""
+    if existing_image_result is not None:
+        val_dict = existing_image_result.get("validation")
+        cg_dict = existing_image_result.get("crop_guard")
+        ok, rej_reason, suit_warning, require_ear_override = _evaluate_corn_suitability(val_dict, cg_dict)
+    else:
+        ok, rej_reason, suit_warning, require_ear_override, val_dict, cg_dict = _screen_image_for_corn_suitability(file_bytes)
+
+    try:
+        orig_pil = Image.open(io.BytesIO(file_bytes)).convert("RGB")
+        orig_preview_b64 = pil_to_base64_data_url(orig_pil, format="JPEG", quality=85, max_dim=720)
+    except Exception:
+        orig_preview_b64 = None
+
+    if not ok:
+        return {
+            "status": "not_suitable_for_corn_phenotyping",
+            "suitability_reason": rej_reason,
+            "suitability_warning": None,
+            "message": rej_reason,
+            "ear_count": 0,
+            "ear_detections": [],
+            "per_ear_seed_fill_status": "per_ear_fill_not_assessable",
+            "per_ear_seed_fill": [],
+            "visible_cob_surface_fill": {"assessable": False, "status": "not_assessable", "is_approximate": True},
+            "seed_regions": {},
+            "plant_parts": {},
+            "pathology": {},
+            "annotated_preview_url": orig_preview_b64,
+            "original_preview_url": orig_preview_b64,
+            "validation": val_dict,
+            "crop_guard": cg_dict,
+        }
+
+    if not MODEL3_CHECKPOINT.exists():
+        return {
+            "status": "unavailable",
+            "message": f"Model 3 checkpoint not found at {MODEL3_CHECKPOINT}.",
+            "ear_count": 0,
+            "ear_detections": [],
+            "annotated_preview_url": orig_preview_b64,
+            "original_preview_url": orig_preview_b64,
+        }
+
+    m3 = None
+    try:
+        m3 = get_model3()
+        res = m3.analyze_image(file_bytes, return_annotated=True)
+
+        if require_ear_override:
+            if int(res.get("ear_count") or 0) < 1:
+                return {
+                    "status": "not_suitable_for_corn_phenotyping",
+                    "suitability_reason": rej_reason,
+                    "suitability_warning": None,
+                    "message": rej_reason,
+                    "ear_count": 0,
+                    "ear_detections": [],
+                    "per_ear_seed_fill_status": "per_ear_fill_not_assessable",
+                    "per_ear_seed_fill": [],
+                    "visible_cob_surface_fill": {"assessable": False, "status": "not_assessable", "is_approximate": True},
+                    "seed_regions": {},
+                    "plant_parts": {},
+                    "pathology": {},
+                    "annotated_preview_url": orig_preview_b64,
+                    "original_preview_url": orig_preview_b64,
+                    "validation": val_dict,
+                    "crop_guard": cg_dict,
+                }
+            pred_label = (cg_dict or {}).get("predicted_crop", "non-corn")
+            suit_warning = (
+                f"Model 1 leaf classifier predicted '{pred_label}' on field/stalk foliage, "
+                f"but Model 3 detected {res['ear_count']} corn ear(s)."
+            )
+
+        # If Model 1 could not confirm corn crop, verify Model 3 saw at least some corn structural cues
+        if suit_warning and not require_ear_override and not _has_model3_corn_evidence(res):
+            return {
+                "status": "not_suitable_for_corn_phenotyping",
+                "suitability_reason": (
+                    "Could not verify corn identity or corn structures (no ear detections, cob seed regions, silk, tassel, or husk detected)."
+                ),
+                "suitability_warning": None,
+                "message": "Uploaded image does not contain verified corn plant or cob structures for Model 3 phenotyping.",
+                "ear_count": 0,
+                "ear_detections": [],
+                "per_ear_seed_fill_status": "per_ear_fill_not_assessable",
+                "per_ear_seed_fill": [],
+                "visible_cob_surface_fill": {"assessable": False, "status": "not_assessable", "is_approximate": True},
+                "seed_regions": res.get("seed_regions", {}),
+                "plant_parts": {},
+                "pathology": {},
+                "annotated_preview_url": orig_preview_b64,
+                "original_preview_url": orig_preview_b64,
+                "validation": val_dict,
+                "crop_guard": cg_dict,
+            }
+
+        res["status"] = "partial_warning" if suit_warning else "success"
+        res["suitability_warning"] = suit_warning
+        res["checkpoint"] = str(MODEL3_CHECKPOINT.name)
+        res["original_preview_url"] = orig_preview_b64
+        res["unsupported_or_limited"] = {
+            "plant": "disabled_no_annotations",
+            "per_ear_seed_fill": res.get("per_ear_seed_fill_status", "per_ear_fill_not_assessable"),
+            "underdeveloped_region": "experimental_unreliable",
+            "damaged_region": "domain_limited",
+            "bud": "not_supported_in_v1",
+        }
+        res["count_methodology"] = {
+            "ear": "object_detection",
+            "segmentation_parts": "estimated_connected_components",
+        }
+        return res
+    except Exception as exc:
+        logger.error(f"Model 3 image inference failed: {exc}", exc_info=True)
+        return {
+            "status": "error",
+            "message": f"Model 3 image phenotyping failed: {str(exc)}",
+            "ear_count": 0,
+            "ear_detections": [],
+            "annotated_preview_url": orig_preview_b64,
+            "original_preview_url": orig_preview_b64,
+        }
+    finally:
+        if m3 is not None:
+            del m3
+        if model_manager.is_sequential_swapping_enabled:
+            model_manager.unload_model3()
+        else:
+            release_memory()
+
+
+def process_model3_video_inference(
+    file_bytes: bytes,
+    original_filename: str = "video.mp4",
+    target_frames: Optional[int] = None,
+    sample_fps: Optional[float] = 2.0,
+    existing_video_result: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """Extract video frames, gate for corn suitability, and run Model 3 MultiFrameTracker inference."""
+    from model1_test_app.video_inference import extract_adaptive_video_frames
+
+    if not MODEL3_CHECKPOINT.exists():
+        return {
+            "status": "unavailable",
+            "message": f"Model 3 checkpoint not found at {MODEL3_CHECKPOINT}.",
+            "unique_ear_count": 0,
+            "frame_results": [],
+        }
+
+    # Pre-check suitability if Model 1 already ran on video
+    suit_warning: Optional[str] = None
+    if existing_video_result is not None:
+        if existing_video_result.get("valid_plant_frames", 0) == 0 or existing_video_result.get("status") in ("rejected", "error"):
+            reason = (
+                (existing_video_result.get("crop_guard") or {}).get("user_message")
+                or existing_video_result.get("message")
+                or "No usable corn plant frames detected in video."
+            )
+            return {
+                "status": "not_suitable_for_corn_phenotyping",
+                "suitability_reason": reason,
+                "message": reason,
+                "unique_ear_count": 0,
+                "frame_results": [],
+            }
+        ok, rej_reason, suit_warning, _ = _evaluate_corn_suitability(
+            {"valid": True}, existing_video_result.get("crop_guard")
+        )
+        if not ok:
+            return {
+                "status": "not_suitable_for_corn_phenotyping",
+                "suitability_reason": rej_reason,
+                "message": rej_reason,
+                "unique_ear_count": 0,
+                "frame_results": [],
+            }
+
+    suffix = Path(original_filename).suffix.lower() or ".mp4"
+    temp_path = None
+    m3 = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=suffix, dir=TEMP_MEDIA_DIR, delete=False) as tmp:
+            tmp.write(file_bytes)
+            temp_path = Path(tmp.name)
+
+        eff_fps = float(sample_fps) if (sample_fps is not None and float(sample_fps) > 0) else 2.0
+        ext_res = extract_adaptive_video_frames(
+            video_path=temp_path,
+            sample_fps=eff_fps,
+            target_frames=target_frames,
+            quality_filter=True,
+            max_frame_dimension=512,
+        )
+        selected = ext_res.get("selected_frames", [])
+        if not selected:
+            return {
+                "status": "not_suitable_for_corn_phenotyping",
+                "suitability_reason": "No clear, non-blurry frames could be extracted from the uploaded video.",
+                "message": "No usable frames extracted from video.",
+                "unique_ear_count": 0,
+                "frame_results": [],
+            }
+
+        pil_frames: list[Image.Image] = []
+        timestamps: list[float] = []
+        for rec in selected:
+            bgr = rec.get("frame_bgr")
+            if bgr is not None:
+                import cv2 as _cv2
+                rgb = _cv2.cvtColor(bgr, _cv2.COLOR_BGR2RGB)
+                pil_frames.append(Image.fromarray(rgb))
+            elif rec.get("thumbnail") is not None:
+                pil_frames.append(rec["thumbnail"].convert("RGB"))
+            timestamps.append(float(rec.get("timestamp_seconds", 0.0)))
+            rec["frame_bgr"] = None
+            rec["thumbnail"] = None
+
+        if not pil_frames:
+            return {
+                "status": "not_suitable_for_corn_phenotyping",
+                "suitability_reason": "Failed to decode sampled frames from video.",
+                "message": "Failed to decode sampled frames from video.",
+                "unique_ear_count": 0,
+                "frame_results": [],
+            }
+
+        # Lightweight Model 1 suitability check on up to 3 evenly spaced sampled frames if Model 1 didn't already run
+        if existing_video_result is None:
+            sample_idxs = sorted({0, len(pil_frames) // 2, len(pil_frames) - 1})
+            try:
+                m1_model, idx_to_class, _ = get_model1()
+                confirmed_non_corn: list[str] = []
+                saw_corn = False
+                for s_i in sample_idxs:
+                    m1_r = predict_image(
+                        image_input=pil_frames[s_i],
+                        model=m1_model,
+                        idx_to_class=idx_to_class,
+                        device=DEVICE,
+                        top_k=3,
+                        validate_plant=False,
+                    )
+                    cg = evaluate_crop_acceptance(
+                        top_k_list=m1_r.get("top_k", []),
+                        raw_probabilities=m1_r.get("all_probabilities"),
+                        logits=m1_r.get("logits"),
+                        feature_vector=m1_r.get("feature_vector"),
+                    )
+                    if cg.crop_status == "accepted" and cg.predicted_class == "corn":
+                        saw_corn = True
+                    elif cg.crop_status == "accepted" and cg.predicted_class != "corn":
+                        confirmed_non_corn.append(f"{cg.predicted_crop} ({cg.confidence*100:.0f}%)")
+                del m1_model
+            except Exception as exc:
+                logger.warning(f"Video Model 1 screening note: {exc}")
+                confirmed_non_corn = []
+                saw_corn = False
+            finally:
+                if model_manager.is_sequential_swapping_enabled:
+                    model_manager.unload_model1()
+                else:
+                    release_memory()
+
+            if confirmed_non_corn and not saw_corn:
+                return {
+                    "status": "not_suitable_for_corn_phenotyping",
+                    "suitability_reason": (
+                        f"Video frames were identified as {confirmed_non_corn[0]}, not Corn. Corn Phenotyping Model 3 only supports corn videos."
+                    ),
+                    "message": f"Uploaded video appears to show {confirmed_non_corn[0]}, not Corn.",
+                    "unique_ear_count": 0,
+                    "frame_results": [],
+                }
+            if not saw_corn:
+                suit_warning = "Model 1 could not confirm Corn crop across sampled frames; Model 3 structural metrics assume corn."
+
+        m3 = get_model3()
+        vid_res = m3.analyze_video_frames(
+            pil_frames,
+            timestamps_sec=timestamps,
+            sample_fps=float(ext_res.get("sample_fps") or eff_fps),
+            return_annotated_frames=True,
+        )
+
+        # If unconfirmed crop AND Model 3 found zero ears/reproductive structures across all frames, mark unsuitable
+        has_any_ear = int(vid_res.get("provisional_ear_count") or 0) > 0
+        agg_parts = vid_res.get("aggregated_plant_parts") or {}
+        has_corn_repro = any(int((agg_parts.get(k) or {}).get("frames_present") or 0) > 0 for k in ("husk", "silk", "tassel"))
+        if suit_warning and not has_any_ear and not has_corn_repro:
+            return {
+                "status": "not_suitable_for_corn_phenotyping",
+                "suitability_reason": "No corn ears, husk, silk, tassel, or confirmed corn crop detected in sampled video frames.",
+                "message": "Video does not contain verified corn plant or ear structures for Model 3 phenotyping.",
+                "unique_ear_count": 0,
+                "frame_results": [],
+            }
+
+        # Use peak-ear frame (or first frame) as top-level annotated preview URL
+        best_frame_preview = None
+        if vid_res.get("frame_results"):
+            sorted_fr = sorted(vid_res["frame_results"], key=lambda r: r.get("ear_count", 0), reverse=True)
+            best_frame_preview = sorted_fr[0].get("annotated_image_url")
+
+        vid_res["status"] = "partial_warning" if suit_warning else "success"
+        vid_res["suitability_warning"] = suit_warning
+        vid_res["checkpoint"] = str(MODEL3_CHECKPOINT.name)
+        vid_res["video_name"] = Path(original_filename).name
+        vid_res["video_metadata"] = ext_res.get("metadata", {})
+        vid_res["annotated_preview_url"] = best_frame_preview
+        return vid_res
+    except Exception as exc:
+        logger.error(f"Model 3 video inference failed: {exc}", exc_info=True)
+        return {
+            "status": "error",
+            "message": f"Model 3 video phenotyping failed: {str(exc)}",
+            "unique_ear_count": 0,
+            "frame_results": [],
+        }
+    finally:
+        if m3 is not None:
+            del m3
+        if model_manager.is_sequential_swapping_enabled:
+            model_manager.unload_model3()
+        else:
+            release_memory()
+        if temp_path and temp_path.exists():
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
+
+
+# ---------------------------------------------------------------------------
+# Model 3.1 Corn Cob Detection & Counting Services (Image + Video Tracking)
+# ---------------------------------------------------------------------------
+
+def _validate_cob_image_basic(file_bytes: bytes) -> tuple[bool, Optional[str], Optional[np.ndarray]]:
+    """Verify image integrity without enforcing leaf-only vegetation checks."""
+    import cv2 as _cv2
+
+    if not file_bytes:
+        return False, "Uploaded image file is empty.", None
+    arr = np.frombuffer(file_bytes, dtype=np.uint8)
+    bgr = _cv2.imdecode(arr, _cv2.IMREAD_COLOR)
+    if bgr is None:
+        try:
+            pil = Image.open(io.BytesIO(file_bytes)).convert("RGB")
+            bgr = _cv2.cvtColor(np.array(pil), _cv2.COLOR_RGB2BGR)
+        except Exception:
+            return False, "Could not decode image file. Please upload a valid JPG, PNG, or WebP photo.", None
+
+    h, w = bgr.shape[:2]
+    if min(h, w) < 64:
+        return False, f"Image resolution ({w}x{h}) is too small for reliable corn cob detection.", bgr
+
+    gray = _cv2.cvtColor(bgr, _cv2.COLOR_BGR2GRAY)
+    mean_b = float(gray.mean())
+    std_b = float(gray.std())
+    if mean_b < 8.0 or std_b < 3.5:
+        return False, "Uploaded image appears uniformly dark or completely blank without discernible structure.", bgr
+    return True, None, bgr
+
+
+def process_model3_1_image_inference(
+    file_bytes: bytes,
+    target_class: Optional[str] = None,
+) -> dict[str, Any]:
+    """Run Model 3.1 YOLOX-S corn cob & tomato detection & counting safely on an image."""
+    ok, err_msg, bgr = _validate_cob_image_basic(file_bytes)
+    orig_b64 = None
+    try:
+        orig_pil = Image.open(io.BytesIO(file_bytes)).convert("RGB")
+        orig_b64 = pil_to_base64_data_url(orig_pil, format="JPEG", quality=85, max_dim=720)
+    except Exception:
+        pass
+
+    if not ok or bgr is None:
+        return {
+            "status": "not_suitable_for_corn_cob_counting",
+            "suitability_reason": err_msg,
+            "message": err_msg,
+            "cob_count": 0,
+            "total_count": 0,
+            "corn_cob_count": 0,
+            "tomato_count": 0,
+            "counts_by_class": {"corn_cob": 0, "tomato": 0},
+            "target_class": target_class,
+            "cob_detections": [],
+            "detections": [],
+            "annotated_preview_url": orig_b64,
+            "original_preview_url": orig_b64,
+        }
+
+    if not MODEL3_1_CHECKPOINT.exists():
+        return {
+            "status": "unavailable",
+            "message": f"Model 3.1 checkpoint not found at {MODEL3_1_CHECKPOINT}.",
+            "cob_count": 0,
+            "total_count": 0,
+            "corn_cob_count": 0,
+            "tomato_count": 0,
+            "counts_by_class": {"corn_cob": 0, "tomato": 0},
+            "target_class": target_class,
+            "cob_detections": [],
+            "detections": [],
+            "annotated_preview_url": orig_b64,
+            "original_preview_url": orig_b64,
+        }
+
+    m31 = None
+    try:
+        m31 = get_model3_1()
+        res = m31.analyze_image(
+            bgr,
+            return_annotated=True,
+            multi_scale=True,
+            include_background_cobs=True,
+            target_class=target_class,
+        )
+        res["checkpoint"] = str(MODEL3_1_CHECKPOINT.name)
+        res["original_preview_url"] = orig_b64 or res.get("original_preview_url")
+        return res
+    except Exception as exc:
+        logger.error(f"Model 3.1 image inference failed: {exc}", exc_info=True)
+        return {
+            "status": "error",
+            "message": f"Model 3.1 image inference failed: {str(exc)}",
+            "cob_count": 0,
+            "total_count": 0,
+            "corn_cob_count": 0,
+            "tomato_count": 0,
+            "counts_by_class": {"corn_cob": 0, "tomato": 0},
+            "target_class": target_class,
+            "cob_detections": [],
+            "detections": [],
+            "annotated_preview_url": orig_b64,
+            "original_preview_url": orig_b64,
+        }
+    finally:
+        if m31 is not None:
+            del m31
+        if model_manager.is_sequential_swapping_enabled:
+            model_manager.unload_model3_1()
+        else:
+            release_memory()
+
+
+def process_model3_1_video_inference(
+    file_bytes: bytes,
+    original_filename: str = "video.mp4",
+    target_frames: Optional[int] = None,
+    sample_fps: Optional[float] = 4.0,
+    target_class: Optional[str] = None,
+) -> dict[str, Any]:
+    """Extract video frames cleanly and run Model 3.1 YOLOX-S + MultiFrameTracker."""
+    from model1_test_app.video_inference import extract_adaptive_video_frames
+
+    if not MODEL3_1_CHECKPOINT.exists():
+        return {
+            "status": "unavailable",
+            "message": f"Model 3.1 checkpoint not found at {MODEL3_1_CHECKPOINT}.",
+            "unique_cob_count": 0,
+            "unique_total_count": 0,
+            "unique_corn_cobs": 0,
+            "unique_tomatoes": 0,
+            "unique_counts_by_class": {"corn_cob": 0, "tomato": 0},
+            "target_class": target_class,
+            "provisional_cob_count": 0,
+            "frame_results": [],
+        }
+
+    suffix = Path(original_filename).suffix.lower() or ".mp4"
+    temp_path = None
+    m31 = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=suffix, dir=TEMP_MEDIA_DIR, delete=False) as tmp:
+            tmp.write(file_bytes)
+            temp_path = Path(tmp.name)
+
+        eff_fps = float(sample_fps) if (sample_fps is not None and float(sample_fps) > 0) else 4.0
+        ext_res = extract_adaptive_video_frames(
+            video_path=temp_path,
+            sample_fps=eff_fps,
+            target_frames=target_frames,
+            max_target=48,
+            quality_filter=True,
+            max_frame_dimension=720,
+        )
+        selected = ext_res.get("selected_frames", [])
+        blur_notes: Optional[str] = None
+        if not selected:
+            # Fallback without strict blur filtering for handheld shaky clips
+            ext_res = extract_adaptive_video_frames(
+                video_path=temp_path,
+                sample_fps=eff_fps,
+                target_frames=target_frames,
+                max_target=48,
+                quality_filter=False,
+                max_frame_dimension=720,
+            )
+            selected = ext_res.get("selected_frames", [])
+            if selected:
+                blur_notes = "Video contained blurry/low-contrast frames; confidence and tracking continuity may be reduced."
+
+        if not selected:
+            return {
+                "status": "not_suitable_for_corn_cob_counting",
+                "suitability_reason": "No usable video frames could be decoded from the uploaded clip.",
+                "message": "No usable frames extracted from video.",
+                "unique_cob_count": 0,
+                "frame_results": [],
+            }
+
+        frames_bgr: list[np.ndarray] = []
+        timestamps: list[float] = []
+        for rec in selected:
+            bgr = rec.get("frame_bgr")
+            if bgr is not None:
+                frames_bgr.append(bgr)
+            elif rec.get("thumbnail") is not None:
+                import cv2 as _cv2
+                frames_bgr.append(_cv2.cvtColor(np.array(rec["thumbnail"].convert("RGB")), _cv2.COLOR_RGB2BGR))
+            timestamps.append(float(rec.get("timestamp_seconds", 0.0)))
+            rec["frame_bgr"] = None
+            rec["thumbnail"] = None
+
+        m31 = get_model3_1()
+        vid_res = m31.analyze_video_frames(
+            frames_bgr,
+            timestamps_sec=timestamps,
+            sample_fps=float(ext_res.get("sample_fps") or eff_fps),
+            save_annotated_video_dir=TEMP_MEDIA_DIR,
+            blur_notes=blur_notes,
+            target_class=target_class,
+        )
+        vid_res["checkpoint"] = str(MODEL3_1_CHECKPOINT.name)
+        vid_res["video_name"] = Path(original_filename).name
+        vid_res["video_metadata"] = ext_res.get("metadata", {})
+        if vid_res.get("annotated_video_filename"):
+            vid_res["annotated_video_url"] = f"/api/media/{vid_res['annotated_video_filename']}"
+        return vid_res
+    except Exception as exc:
+        logger.error(f"Model 3.1 video inference failed: {exc}", exc_info=True)
+        return {
+            "status": "error",
+            "message": f"Model 3.1 video cob counting failed: {str(exc)}",
+            "unique_cob_count": 0,
+            "frame_results": [],
+        }
+    finally:
+        if m31 is not None:
+            del m31
+        if model_manager.is_sequential_swapping_enabled:
+            model_manager.unload_model3_1()
+        else:
+            release_memory()
+        if temp_path and temp_path.exists():
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
+
+
+_CORN_COB_FILL_QUERY_RE = re.compile(
+    r"\b(corn|maize|cob|cobs|ear|ears|kernel|kernels|fill|filled|half[- ]?filled|empty|bhutt[ae]|makk[aei]|tip\s+void)\b|%",
+    re.IGNORECASE,
+)
+
+
+def _should_skip_cob_fill_for_non_corn(
+    existing_result: Optional[dict[str, Any]],
+    explicit_fill_requested: bool,
+    query: str = "",
+) -> bool:
+    """Suppress secondary cob-fill advisor ONLY when Model 1 high-confidently (>=0.80) confirmed a non-corn leaf AND query has no corn/cob/fill terms."""
+    if explicit_fill_requested or not existing_result:
+        return False
+    if query and _CORN_COB_FILL_QUERY_RE.search(query):
+        return False
+    cg = existing_result.get("crop_guard") or {}
+    if cg and cg.get("proceed_to_disease_detection") is False:
+        return False
+    pred_crop = str(existing_result.get("predicted_crop") or cg.get("predicted_crop") or "").lower()
+    if not pred_crop or "corn" in pred_crop or "maize" in pred_crop:
+        return False
+    conf_raw = (
+        existing_result.get("confidence")
+        if existing_result.get("confidence") is not None
+        else cg.get("confidence")
+    )
+    try:
+        conf = float(conf_raw) if conf_raw is not None else 0.0
+    except (TypeError, ValueError):
+        conf = 0.0
+    # Peeled yellow/orange cobs often misclassify as Carrot/Citrus around 0.45-0.75; never suppress below 0.80
+    if conf < 0.80:
+        return False
+    return True
+
+
+def _expand_and_clamp_bbox(
+    bbox_xyxy: list[float] | tuple[float, float, float, float],
+    img_w: int,
+    img_h: int,
+    pad_frac: float = 0.12,
+) -> tuple[int, int, int, int]:
+    """Expand an [x1, y1, x2, y2] box by `pad_frac` per side and clamp to image bounds."""
+    x1, y1, x2, y2 = [float(v) for v in bbox_xyxy]
+    bw = max(2.0, x2 - x1)
+    bh = max(2.0, y2 - y1)
+    px = bw * pad_frac
+    py = bh * pad_frac
+    cx1 = max(0, int(math.floor(x1 - px)))
+    cy1 = max(0, int(math.floor(y1 - py)))
+    cx2 = min(img_w, int(math.ceil(x2 + px)))
+    cy2 = min(img_h, int(math.ceil(y2 + py)))
+    if cx2 <= cx1 + 1:
+        cx2 = min(img_w, cx1 + 2)
+    if cy2 <= cy1 + 1:
+        cy2 = min(img_h, cy1 + 2)
+    return cx1, cy1, cx2, cy2
+
+
+def _build_per_cob_entry(
+    cob_id: int,
+    bbox_xyxy: list[float],
+    crop_xyxy: tuple[int, int, int, int],
+    filled_px: int,
+    empty_px: int,
+    diseased_px: int,
+    mask_orig: Optional[np.ndarray] = None,
+    confidence: Optional[float] = None,
+    is_confirmed: Optional[bool] = None,
+) -> dict[str, Any]:
+    from corn_phenotyping.advisory.cob_fill_advisor import classify_cob_health
+
+    tot = filled_px + empty_px + diseased_px
+    if tot > 0:
+        f_pct = round(100.0 * filled_px / float(tot), 2)
+        e_pct = round(100.0 * empty_px / float(tot), 2)
+        d_pct = round(max(0.0, 100.0 - f_pct - e_pct), 2)
+    else:
+        f_pct = e_pct = d_pct = 0.0
+    cls_info = classify_cob_health(f_pct, e_pct, d_pct)
+    entry: dict[str, Any] = {
+        "cob_id": int(cob_id),
+        "label": f"Cob #{int(cob_id)}",
+        "bbox_xyxy": [round(float(v), 1) for v in bbox_xyxy],
+        "filled_pct": f_pct,
+        "empty_pct": e_pct,
+        "diseased_pct": d_pct,
+        "filled_pixels": int(filled_px),
+        "empty_pixels": int(empty_px),
+        "diseased_pixels": int(diseased_px),
+        "total_cob_pixels": int(tot),
+        "condition_label": cls_info["condition_label"],
+        "status_badge": cls_info["status_badge"],
+        "action_tag": cls_info["action_tag"],
+        "badge_tone": cls_info["badge_tone"],
+        "remove_plant": bool(cls_info["remove_plant"]),
+        "_mask_orig": mask_orig,
+        "_crop_xyxy": crop_xyxy,
+    }
+    if confidence is not None:
+        entry["detection_confidence"] = round(float(confidence), 4)
+    if is_confirmed is not None:
+        entry["is_confirmed"] = bool(is_confirmed)
+    return entry
+
+
+def _strip_internal_cob_keys(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: v for k, v in e.items() if not k.startswith("_")} for e in entries]
+
+
+def process_cob_fill_v2_image_inference(
+    file_bytes: bytes,
+    query: str = "",
+    existing_image_result: Optional[dict[str, Any]] = None,
+    explicit_fill_requested: bool = False,
+) -> Optional[dict[str, Any]]:
+    """Run sequential Model 3.1 per-cob localization -> Model 3 Cob-Fill v2 segmentation + Per-Cob Advisor."""
+    if _should_skip_cob_fill_for_non_corn(existing_image_result, explicit_fill_requested, query=query):
+        return None
+    if not MODEL3_COB_FILL_V2_CHECKPOINT.exists():
+        if not explicit_fill_requested:
+            return None
+        return {
+            "status": "unavailable",
+            "assessable": False,
+            "message": f"Cob-Fill v2 checkpoint not found at {MODEL3_COB_FILL_V2_CHECKPOINT}.",
+        }
+
+    from corn_phenotyping.advisory.cob_fill_advisor import advise_per_cob_and_field
+    from corn_phenotyping.segmentation.cob_fill_net import _encode_rgb_data_url, render_per_cob_combined_overlay
+    import cv2 as _cv2
+
+    m31 = None
+    cfv2 = None
+    det_peak_vram = 0.0
+    cob_detections: list[dict[str, Any]] = []
+
+    try:
+        pil_rgb = Image.open(io.BytesIO(file_bytes)).convert("RGB")
+        base_rgb = np.asarray(pil_rgb, dtype=np.uint8)
+        oh, ow = base_rgb.shape[:2]
+        img_bgr = _cv2.cvtColor(base_rgb, _cv2.COLOR_RGB2BGR)
+
+        # Stage 1: Model 3.1 cob localization (unloaded before loading Cob-Fill v2)
+        if MODEL3_1_CHECKPOINT.exists():
+            try:
+                m31 = get_model3_1()
+                det_res = m31.analyze_image(
+                    img_bgr,
+                    return_annotated=False,
+                    multi_scale=True,
+                    include_background_cobs=True,
+                )
+                det_peak_vram = float(det_res.get("peak_inference_vram_mb") or 0.0)
+                cob_detections = det_res.get("cob_detections") or []
+            except Exception as det_exc:
+                logger.warning(f"Model 3.1 pre-localization skipped in Cob-Fill pipeline: {det_exc}")
+                cob_detections = []
+            finally:
+                if m31 is not None:
+                    del m31
+                    m31 = None
+                if model_manager.is_sequential_swapping_enabled:
+                    model_manager.unload_model3_1()
+                else:
+                    release_memory()
+
+        # Stage 2: Model 3 Cob-Fill v2 per-cob segmentation + macro close-up fallback
+        cfv2 = get_model3_cob_fill()
+        seg_peak_vram = 0.0
+        per_cob_entries: list[dict[str, Any]] = []
+
+        if cob_detections:
+            for det in cob_detections[:24]:
+                bbox = det.get("bbox_xyxy")
+                if not bbox or len(bbox) != 4:
+                    continue
+                cx1, cy1, cx2, cy2 = _expand_and_clamp_bbox(bbox, img_w=ow, img_h=oh, pad_frac=0.12)
+                crop_pil = pil_rgb.crop((cx1, cy1, cx2, cy2))
+                seg = cfv2.segment_pil_to_mask(crop_pil, min_pixels=40)
+                seg_peak_vram = max(seg_peak_vram, float(seg.get("peak_vram_mb") or 0.0))
+                if int(seg["total_cob_px"]) < 40:
+                    continue
+                per_cob_entries.append(
+                    _build_per_cob_entry(
+                        cob_id=int(det.get("cob_id") or (len(per_cob_entries) + 1)),
+                        bbox_xyxy=bbox,
+                        crop_xyxy=(cx1, cy1, cx2, cy2),
+                        filled_px=seg["filled_px"],
+                        empty_px=seg["empty_px"],
+                        diseased_px=seg["diseased_px"],
+                        mask_orig=seg["mask_orig"],
+                        confidence=det.get("confidence"),
+                    )
+                )
+
+        # Fallback: full-image segmentation if Model 3.1 found 0 boxes (macro peeled cob close-up)
+        if not per_cob_entries:
+            full_seg = cfv2.segment_pil_to_mask(pil_rgb)
+            seg_peak_vram = max(seg_peak_vram, float(full_seg.get("peak_vram_mb") or 0.0))
+            if full_seg["assessable"]:
+                fg_ys, fg_xs = np.where(full_seg["mask_orig"] > 0)
+                macro_box = (
+                    [float(fg_xs.min()), float(fg_ys.min()), float(fg_xs.max()), float(fg_ys.max())]
+                    if fg_xs.size > 0
+                    else [0.0, 0.0, float(ow), float(oh)]
+                )
+                per_cob_entries.append(
+                    _build_per_cob_entry(
+                        cob_id=1,
+                        bbox_xyxy=macro_box,
+                        crop_xyxy=(0, 0, ow, oh),
+                        filled_px=full_seg["filled_px"],
+                        empty_px=full_seg["empty_px"],
+                        diseased_px=full_seg["diseased_px"],
+                        mask_orig=full_seg["mask_orig"],
+                    )
+                )
+
+        filled_sum = sum(int(e["filled_pixels"]) for e in per_cob_entries)
+        empty_sum = sum(int(e["empty_pixels"]) for e in per_cob_entries)
+        diseased_sum = sum(int(e["diseased_pixels"]) for e in per_cob_entries)
+        total_cob_px = filled_sum + empty_sum + diseased_sum
+        assessable = bool(per_cob_entries) and total_cob_px > 0
+
+        if not assessable and not explicit_fill_requested:
+            return None
+
+        if assessable:
+            filled_pct = round(100.0 * filled_sum / float(total_cob_px), 2)
+            empty_pct = round(100.0 * empty_sum / float(total_cob_px), 2)
+            diseased_pct = round(max(0.0, 100.0 - filled_pct - empty_pct), 2)
+        else:
+            filled_pct = empty_pct = diseased_pct = None
+
+        cov_ratio = float(total_cob_px) / float(max(1, ow * oh))
+        clean_per_cob = _strip_internal_cob_keys(per_cob_entries)
+        bundle = advise_per_cob_and_field(
+            clean_per_cob,
+            {
+                "filled_pct": float(filled_pct or 0.0),
+                "empty_pct": float(empty_pct or 0.0),
+                "diseased_pct": float(diseased_pct or 0.0),
+                "assessable": assessable,
+                "cob_coverage_ratio": cov_ratio,
+            },
+            query=query,
+        )
+
+        ann_rgb = render_per_cob_combined_overlay(base_rgb, per_cob_entries) if assessable else base_rgb
+        ann_url = _encode_rgb_data_url(ann_rgb, max_dim=860, quality=88)
+        orig_url = _encode_rgb_data_url(base_rgb, max_dim=720, quality=85)
+
+        return {
+            "status": "success" if assessable else "insufficient_cob_evidence",
+            "model_version": "model3_cob_fill_v2",
+            "checkpoint": str(MODEL3_COB_FILL_V2_CHECKPOINT.name),
+            "assessable": assessable,
+            "cob_count": len(clean_per_cob),
+            "filled_pct": filled_pct,
+            "empty_pct": empty_pct,
+            "diseased_pct": diseased_pct,
+            "pixel_counts": {
+                "filled_pixels": filled_sum,
+                "empty_pixels": empty_sum,
+                "diseased_pixels": diseased_sum,
+                "total_cob_pixels": total_cob_px,
+                "cob_coverage_ratio": round(cov_ratio, 4),
+            },
+            "per_cob_results": clean_per_cob,
+            "flagged_cobs_for_removal": bundle["flagged_cobs_for_removal"],
+            "collective_summary": bundle["collective_summary"],
+            "advisory": bundle["advisory"],
+            "peak_inference_vram_mb": round(max(det_peak_vram, seg_peak_vram), 2),
+            "annotated_preview_url": ann_url,
+            "original_preview_url": orig_url,
+        }
+    except Exception as exc:
+        logger.error(f"Model 3 Cob-Fill v2 image inference failed: {exc}", exc_info=True)
+        return {
+            "status": "error",
+            "assessable": False,
+            "message": f"Cob-Fill v2 inference failed: {str(exc)}",
+        }
+    finally:
+        if m31 is not None:
+            del m31
+        if cfv2 is not None:
+            del cfv2
+        if model_manager.is_sequential_swapping_enabled:
+            model_manager.unload_model3_1()
+            model_manager.unload_model3_cob_fill()
+        else:
+            release_memory()
+
+
+def process_cob_fill_v2_video_inference(
+    file_bytes: bytes,
+    original_filename: str = "video.mp4",
+    query: str = "",
+    target_frames: Optional[int] = None,
+    sample_fps: Optional[float] = 2.0,
+    existing_video_result: Optional[dict[str, Any]] = None,
+    explicit_fill_requested: bool = False,
+) -> Optional[dict[str, Any]]:
+    """Run sequential Model 3.1 track localization -> Model 3 Cob-Fill v2 per-track video segmentation + Advisor."""
+    from corn_phenotyping.advisory.cob_fill_advisor import advise_per_cob_and_field
+    from corn_phenotyping.segmentation.cob_fill_net import _encode_rgb_data_url, render_per_cob_combined_overlay
+    from model1_test_app.video_inference import extract_adaptive_video_frames
+    import cv2 as _cv2
+
+    if _should_skip_cob_fill_for_non_corn(existing_video_result, explicit_fill_requested, query=query):
+        return None
+    if not MODEL3_COB_FILL_V2_CHECKPOINT.exists():
+        if not explicit_fill_requested:
+            return None
+        return {
+            "status": "unavailable",
+            "assessable": False,
+            "is_video": True,
+            "message": f"Cob-Fill v2 checkpoint not found at {MODEL3_COB_FILL_V2_CHECKPOINT}.",
+        }
+
+    suffix = Path(original_filename).suffix.lower() or ".mp4"
+    temp_path = None
+    m31 = None
+    cfv2 = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=suffix, dir=TEMP_MEDIA_DIR, delete=False) as tmp:
+            tmp.write(file_bytes)
+            temp_path = Path(tmp.name)
+
+        eff_fps = float(sample_fps) if (sample_fps is not None and float(sample_fps) > 0) else 2.0
+        eff_target = min(8, int(target_frames)) if target_frames else 8
+        ext_res = extract_adaptive_video_frames(
+            video_path=temp_path,
+            sample_fps=eff_fps,
+            target_frames=eff_target,
+            max_target=8,
+            quality_filter=True,
+            max_frame_dimension=720,
+        )
+        selected = ext_res.get("selected_frames", [])
+        if not selected:
+            ext_res = extract_adaptive_video_frames(
+                video_path=temp_path,
+                sample_fps=eff_fps,
+                target_frames=eff_target,
+                max_target=8,
+                quality_filter=False,
+                max_frame_dimension=720,
+            )
+            selected = ext_res.get("selected_frames", [])
+
+        if not selected:
+            if not explicit_fill_requested:
+                return None
+            return {
+                "status": "insufficient_cob_evidence",
+                "assessable": False,
+                "is_video": True,
+                "message": "No usable video frames could be decoded.",
+            }
+
+        frames_bgr: list[np.ndarray] = []
+        frames_rgb: list[np.ndarray] = []
+        timestamps: list[float] = []
+        for rec in selected[:8]:
+            bgr = rec.get("frame_bgr")
+            if bgr is not None:
+                frames_bgr.append(bgr)
+                frames_rgb.append(_cv2.cvtColor(bgr, _cv2.COLOR_BGR2RGB))
+            elif rec.get("thumbnail") is not None:
+                rgb_arr = np.array(rec["thumbnail"].convert("RGB"))
+                frames_rgb.append(rgb_arr)
+                frames_bgr.append(_cv2.cvtColor(rgb_arr, _cv2.COLOR_RGB2BGR))
+            else:
+                continue
+            timestamps.append(float(rec.get("timestamp_seconds", 0.0)))
+            rec["frame_bgr"] = None
+            rec["thumbnail"] = None
+
+        if not frames_bgr:
+            return None if not explicit_fill_requested else {
+                "status": "insufficient_cob_evidence",
+                "assessable": False,
+                "is_video": True,
+                "message": "No usable frames extracted from video.",
+            }
+
+        # Stage 1: Model 3.1 persistent tracking across sampled frames (unloaded before loading Cob-Fill v2)
+        det_peak_vram = 0.0
+        m31_vid = None
+        if MODEL3_1_CHECKPOINT.exists():
+            try:
+                m31 = get_model3_1()
+                m31_vid = m31.analyze_video_frames(
+                    frames_bgr,
+                    timestamps_sec=timestamps,
+                    sample_fps=eff_fps,
+                    save_annotated_video_dir=None,
+                    multi_scale=False,
+                )
+                det_peak_vram = float(m31_vid.get("peak_inference_vram_mb") or 0.0)
+            except Exception as det_exc:
+                logger.warning(f"Model 3.1 video tracking skipped in Cob-Fill pipeline: {det_exc}")
+                m31_vid = None
+            finally:
+                if m31 is not None:
+                    del m31
+                    m31 = None
+                if model_manager.is_sequential_swapping_enabled:
+                    model_manager.unload_model3_1()
+                else:
+                    release_memory()
+
+        # Stage 2: Model 3 Cob-Fill v2 per-track segmentation
+        cfv2 = get_model3_cob_fill()
+        seg_peak_vram = 0.0
+        frame_results = (m31_vid or {}).get("frame_results") or []
+
+        # track_id -> aggregated px & per-frame overlay metadata
+        track_stats: dict[int, dict[str, Any]] = {}
+        frame_overlay_entries: dict[int, list[dict[str, Any]]] = {i: [] for i in range(len(frames_rgb))}
+        assessable_frame_indices: set[int] = set()
+
+        for f_idx, fr in enumerate(frame_results):
+            if f_idx >= len(frames_rgb):
+                break
+            rgb_arr = frames_rgb[f_idx]
+            fh, fw = rgb_arr.shape[:2]
+            pil_full = Image.fromarray(rgb_arr)
+            for tc in fr.get("tracked_cobs") or []:
+                tid = int(tc.get("track_id") or tc.get("cob_id") or 0)
+                bbox = tc.get("bbox_xyxy")
+                if tid <= 0 or not bbox or len(bbox) != 4:
+                    continue
+                cx1, cy1, cx2, cy2 = _expand_and_clamp_bbox(bbox, img_w=fw, img_h=fh, pad_frac=0.12)
+                seg = cfv2.segment_pil_to_mask(pil_full.crop((cx1, cy1, cx2, cy2)), min_pixels=40)
+                seg_peak_vram = max(seg_peak_vram, float(seg.get("peak_vram_mb") or 0.0))
+                if int(seg["total_cob_px"]) < 40:
+                    continue
+                assessable_frame_indices.add(f_idx)
+                st = track_stats.setdefault(
+                    tid,
+                    {
+                        "cob_id": tid,
+                        "filled_px": 0,
+                        "empty_px": 0,
+                        "diseased_px": 0,
+                        "best_area": -1,
+                        "best_bbox": bbox,
+                        "is_confirmed": bool(tc.get("is_confirmed", False)),
+                        "best_conf": float(tc.get("confidence") or 0.0),
+                    },
+                )
+                st["filled_px"] += int(seg["filled_px"])
+                st["empty_px"] += int(seg["empty_px"])
+                st["diseased_px"] += int(seg["diseased_px"])
+                st["is_confirmed"] = st["is_confirmed"] or bool(tc.get("is_confirmed", False))
+                st["best_conf"] = max(st["best_conf"], float(tc.get("confidence") or 0.0))
+                if int(seg["total_cob_px"]) > int(st["best_area"]):
+                    st["best_area"] = int(seg["total_cob_px"])
+                    st["best_bbox"] = bbox
+
+                frame_overlay_entries[f_idx].append(
+                    _build_per_cob_entry(
+                        cob_id=tid,
+                        bbox_xyxy=bbox,
+                        crop_xyxy=(cx1, cy1, cx2, cy2),
+                        filled_px=seg["filled_px"],
+                        empty_px=seg["empty_px"],
+                        diseased_px=seg["diseased_px"],
+                        mask_orig=seg["mask_orig"],
+                        confidence=tc.get("confidence"),
+                        is_confirmed=tc.get("is_confirmed"),
+                    )
+                )
+
+        # Prefer confirmed tracks if multiple confirmed tracks exist; keep all if short clip
+        confirmed_tids = [tid for tid, st in track_stats.items() if st["is_confirmed"]]
+        selected_tids = confirmed_tids if confirmed_tids else sorted(track_stats.keys())
+
+        per_cob_entries: list[dict[str, Any]] = []
+        for tid in sorted(selected_tids):
+            st = track_stats[tid]
+            per_cob_entries.append(
+                _build_per_cob_entry(
+                    cob_id=tid,
+                    bbox_xyxy=st["best_bbox"],
+                    crop_xyxy=(0, 0, frames_rgb[0].shape[1], frames_rgb[0].shape[0]),
+                    filled_px=st["filled_px"],
+                    empty_px=st["empty_px"],
+                    diseased_px=st["diseased_px"],
+                    confidence=st["best_conf"],
+                    is_confirmed=st["is_confirmed"],
+                )
+            )
+
+        best_frame_idx = 0
+        best_frame_score = (-1, -1)
+        for f_idx, f_entries in frame_overlay_entries.items():
+            sc = (len(f_entries), sum(e["total_cob_pixels"] for e in f_entries))
+            if sc > best_frame_score:
+                best_frame_score = sc
+                best_frame_idx = f_idx
+
+        # Macro full-frame fallback when Model 3.1 had 0 tracked cobs in video
+        if not per_cob_entries:
+            f_sum = e_sum = d_sum = 0
+            best_macro = None
+            best_m_px = -1
+            for f_idx, rgb_arr in enumerate(frames_rgb):
+                seg = cfv2.segment_pil_to_mask(Image.fromarray(rgb_arr))
+                seg_peak_vram = max(seg_peak_vram, float(seg.get("peak_vram_mb") or 0.0))
+                if seg["assessable"]:
+                    assessable_frame_indices.add(f_idx)
+                    f_sum += int(seg["filled_px"])
+                    e_sum += int(seg["empty_px"])
+                    d_sum += int(seg["diseased_px"])
+                    if int(seg["total_cob_px"]) > best_m_px:
+                        best_m_px = int(seg["total_cob_px"])
+                        best_macro = (f_idx, seg)
+            if best_macro is not None:
+                best_frame_idx, bseg = best_macro
+                fh, fw = frames_rgb[best_frame_idx].shape[:2]
+                macro_entry = _build_per_cob_entry(
+                    cob_id=1,
+                    bbox_xyxy=[0.0, 0.0, float(fw), float(fh)],
+                    crop_xyxy=(0, 0, fw, fh),
+                    filled_px=f_sum,
+                    empty_px=e_sum,
+                    diseased_px=d_sum,
+                    mask_orig=bseg["mask_orig"],
+                )
+                per_cob_entries.append(macro_entry)
+                frame_overlay_entries[best_frame_idx] = [macro_entry]
+
+        filled_sum = sum(int(e["filled_pixels"]) for e in per_cob_entries)
+        empty_sum = sum(int(e["empty_pixels"]) for e in per_cob_entries)
+        diseased_sum = sum(int(e["diseased_pixels"]) for e in per_cob_entries)
+        total_cob_px = filled_sum + empty_sum + diseased_sum
+        assessable = bool(per_cob_entries) and total_cob_px > 0
+
+        if not assessable and not explicit_fill_requested:
+            return None
+
+        if assessable:
+            filled_pct = round(100.0 * filled_sum / float(total_cob_px), 2)
+            empty_pct = round(100.0 * empty_sum / float(total_cob_px), 2)
+            diseased_pct = round(max(0.0, 100.0 - filled_pct - empty_pct), 2)
+        else:
+            filled_pct = empty_pct = diseased_pct = None
+
+        clean_per_cob = _strip_internal_cob_keys(per_cob_entries)
+        track_final_map = {e["cob_id"]: e for e in clean_per_cob}
+        for oe in frame_overlay_entries.get(best_frame_idx, []):
+            fin = track_final_map.get(oe["cob_id"])
+            if fin:
+                oe["filled_pct"] = fin["filled_pct"]
+                oe["empty_pct"] = fin["empty_pct"]
+                oe["diseased_pct"] = fin["diseased_pct"]
+                oe["action_tag"] = fin["action_tag"]
+                oe["badge_tone"] = fin["badge_tone"]
+                oe["remove_plant"] = fin["remove_plant"]
+
+        bundle = advise_per_cob_and_field(
+            clean_per_cob,
+            {
+                "filled_pct": float(filled_pct or 0.0),
+                "empty_pct": float(empty_pct or 0.0),
+                "diseased_pct": float(diseased_pct or 0.0),
+                "assessable": assessable,
+            },
+            query=query,
+        )
+
+        best_rgb = frames_rgb[best_frame_idx]
+        ann_rgb = (
+            render_per_cob_combined_overlay(best_rgb, frame_overlay_entries.get(best_frame_idx, []))
+            if assessable
+            else best_rgb
+        )
+        ann_url = _encode_rgb_data_url(ann_rgb, max_dim=860, quality=88)
+        orig_url = _encode_rgb_data_url(best_rgb, max_dim=720, quality=85)
+
+        return {
+            "status": "success" if assessable else "insufficient_cob_evidence",
+            "model_version": "model3_cob_fill_v2",
+            "checkpoint": str(MODEL3_COB_FILL_V2_CHECKPOINT.name),
+            "is_video": True,
+            "frames_processed": len(frames_rgb),
+            "assessable_frames": len(assessable_frame_indices),
+            "assessable": assessable,
+            "cob_count": len(clean_per_cob),
+            "filled_pct": filled_pct,
+            "empty_pct": empty_pct,
+            "diseased_pct": diseased_pct,
+            "pixel_counts": {
+                "filled_pixels": filled_sum,
+                "empty_pixels": empty_sum,
+                "diseased_pixels": diseased_sum,
+                "total_cob_pixels": total_cob_px,
+            },
+            "per_cob_results": clean_per_cob,
+            "flagged_cobs_for_removal": bundle["flagged_cobs_for_removal"],
+            "collective_summary": bundle["collective_summary"],
+            "advisory": bundle["advisory"],
+            "peak_inference_vram_mb": round(max(det_peak_vram, seg_peak_vram), 2),
+            "annotated_preview_url": ann_url,
+            "original_preview_url": orig_url,
+        }
+    except Exception as exc:
+        logger.error(f"Model 3 Cob-Fill v2 video inference failed: {exc}", exc_info=True)
+        return {
+            "status": "error",
+            "assessable": False,
+            "is_video": True,
+            "message": f"Cob-Fill v2 video inference failed: {str(exc)}",
+        }
+    finally:
+        if m31 is not None:
+            del m31
+        if cfv2 is not None:
+            del cfv2
+        if model_manager.is_sequential_swapping_enabled:
+            model_manager.unload_model3_1()
+            model_manager.unload_model3_cob_fill()
+        else:
+            release_memory()
+        if temp_path and temp_path.exists():
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
+
+
+# ---------------------------------------------------------------------------
 # Query Routing & Multimodal Dispatch Service
 # ---------------------------------------------------------------------------
 
-def process_query_routing(query: str) -> dict[str, Any]:
+def process_query_routing(
+    query: str,
+    has_image: bool = False,
+    has_video: bool = False,
+    session_context: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
     """Route a natural language query using the deterministic query router."""
     if not query or not query.strip():
         return {
             "intent": "unknown",
             "needs_model1": False,
             "needs_model2": False,
+            "needs_model3": False,
+            "needs_model3_1": False,
+            "needs_cob_fill_advisor": False,
+            "needs_phenotyping": False,
             "needs_rag": False,
         }
-    return route_query(query.strip())
+    q_clean = query.strip()
+    if has_image or has_video or session_context is not None:
+        from router.query_router import LEGACY_INTENT_MAP
+        from router.taxonomy import Intent
+
+        res = route_multimodal_query(
+            text=q_clean,
+            image_path="uploaded.jpg" if has_image else None,
+            video_path="uploaded.mp4" if has_video else None,
+            session_context=session_context,
+        )
+        legacy_intent = LEGACY_INTENT_MAP.get(Intent(res.intent), "unknown")
+        return {
+            "intent": legacy_intent,
+            "official_intent": res.intent,
+            "intent_confidence": res.intent_confidence,
+            "response_mode": res.response_mode,
+            "visible_cards": res.visible_cards,
+            "needs_model1": res.needs_model1,
+            "needs_model2": res.needs_model2,
+            "needs_model3": res.needs_model3,
+            "needs_model3_1": res.needs_model3_1,
+            "needs_cob_fill_advisor": res.needs_cob_fill_advisor,
+            "needs_rag": res.needs_rag,
+            "needs_fruit_counting": res.needs_fruit_counting,
+            "needs_kernel_fill": res.needs_kernel_fill,
+            "needs_phenotyping": res.needs_phenotyping,
+            "entities": res.entities.to_dict(),
+            "normalized_text": res.normalized_text,
+            "needs_clarification": res.needs_clarification,
+            "clarification_reason": res.clarification_reason,
+            "suggested_clarification": res.suggested_clarification,
+            "context": res.context,
+        }
+    return route_query(q_clean)

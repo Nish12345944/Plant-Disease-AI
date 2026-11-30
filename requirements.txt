@@ -23,3 +23,6 @@ opencv-python-headless>=4.8.0,<5.0.0
 # Speech-to-Text Transcription (CTranslate2 CPU)
 # Note: Whisper 'tiny' (~150MB RAM) is recommended on Render Free (512MB RAM limit).
 faster-whisper>=1.0.0
+
+# Test dependencies (required by tests/ suite)
+pytest>=8.0.0

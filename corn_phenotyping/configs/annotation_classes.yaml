@@ -1,0 +1,241 @@
+# ==============================================================================
+# Corn Plant Phenotyping - Annotation Class Taxonomy & Strategy
+# Module: corn_phenotyping/configs/annotation_classes.yaml
+# Crop Target: Maize / Corn (Zea mays L.)
+# ==============================================================================
+
+version: "1.0.0"
+date_created: "2026-11-19"
+description: >
+  Standardized annotation taxonomy for corn plant phenotyping. Distinguishes
+  between bounding-box targets (counting, coarse localization), instance masks
+  (morphological traits, individual component boundaries), and semantic masks
+  (tissue area coverage, severity indexing). Handles occlusions, overlapping
+  foliage, and ambiguous structures without assuming absent or healthy states.
+
+annotation_paradigms:
+  bounding_box:
+    purpose: "Rapid localization, spatial anchor, object detection, and population count."
+    output_format: "[x_min, y_min, x_max, y_max] or [x_center, y_center, width, height]"
+    evaluation_metric: "mAP@0.50, mAP@0.50:0.95"
+  instance_segmentation:
+    purpose: "Individual object boundary delineation, length/width/curvature estimation, overlapping separation."
+    output_format: "Polygon coordinates or RLE (Run-Length Encoding) per discrete object instance."
+    evaluation_metric: "Mask mAP, Boundary IoU, Panoptic Quality"
+  semantic_segmentation:
+    purpose: "Dense pixel-wise material labeling, surface area calculation, necrosis/severity percentage."
+    output_format: "Class-indexed 2D segmentation raster [H, W]."
+    evaluation_metric: "Mean IoU, Dice coefficient"
+
+# ------------------------------------------------------------------------------
+# Taxonomy Classes
+# ------------------------------------------------------------------------------
+classes:
+  # 1. Whole Plant
+  whole_plant:
+    class_id: 1
+    display_name: "Whole Plant"
+    category: "holistic"
+    primary_annotation_type: "instance_segmentation"
+    secondary_annotation_type: "bounding_box"
+    requires_mask: true
+    requires_box: true
+    phenotyping_traits:
+      - "Plant height (stem base to highest point or collar)"
+      - "Canopy projected surface area"
+      - "Convex hull volume & compactness"
+      - "Stand count & seedling emergence rate"
+    justification: >
+      A bounding box provides instant plant bounding and stand count in field rows.
+      An instance mask is mandatory to extract true canopy projected area and
+      separate adjacent overlapping plants in high-density trials without background clutter.
+    occlusion_strategy: >
+      If partially occluded by adjacent plants, annotate visible foliage under the instance.
+      Flag 'is_occluded: true' and record estimated completeness percentage. Never discard.
+
+  # 2. Leaf
+  leaf:
+    class_id: 2
+    display_name: "Leaf"
+    category: "vegetative_organ"
+    primary_annotation_type: "instance_segmentation"
+    secondary_annotation_type: "bounding_box"
+    requires_mask: true
+    requires_box: true
+    phenotyping_traits:
+      - "Leaf count (collar-method vegetative growth staging: V1, V2... VT)"
+      - "Individual leaf length, maximum width, and leaf area"
+      - "Insertion angle (leaf-stem inclination angle for canopy light interception)"
+      - "Leaf tip and collar coordinates"
+    justification: >
+      Leaves in maize cross and overlap heavily. Bounding boxes alone suffer severe IoU
+      overlap and cannot compute leaf angle, curvature, or individual area. Instance
+      masks are strictly required for accurate leaf tracking and emergence analysis.
+    occlusion_strategy: >
+      Annotate each visible segment of a leaf belonging to the same instance ID.
+      Do not merge overlapping leaves from neighboring plants. If leaf collar is hidden,
+      mark collar visibility flag as false.
+
+  # 3. Stem (Stalk)
+  stem:
+    class_id: 3
+    display_name: "Stem / Stalk"
+    category: "vegetative_organ"
+    primary_annotation_type: "instance_segmentation"
+    secondary_annotation_type: "bounding_box"
+    requires_mask: true
+    requires_box: false
+    phenotyping_traits:
+      - "Stem diameter (stalk lodging risk indicator)"
+      - "Internode distance"
+      - "Stem curvature and uprightness"
+    justification: >
+      Maize stems are elongated vertical structures frequently occluded by leaf sheaths.
+      Bounding boxes encompass excessive background and overlapping leaves. Polygonal
+      or instance mask delineation gives true stalk diameter and internode geometry.
+    occlusion_strategy: >
+      Label visible segments of the stalk between leaf sheaths. Do not interpolate
+      occluded stem sections as healthy foliage.
+
+  # 4. Tassel
+  tassel:
+    class_id: 4
+    display_name: "Tassel"
+    category: "reproductive_organ"
+    primary_annotation_type: "bounding_box"
+    secondary_annotation_type: "instance_segmentation"
+    requires_mask: false
+    requires_box: true
+    phenotyping_traits:
+      - "Tassel emergence timing (VT growth stage marking)"
+      - "Branch count and branch angle"
+      - "Tassel length and anthesis state (pollen shedding)"
+    justification: >
+      Tassels possess extremely fine, fibrous branch architecture where pixel-level
+      polygonal segmentation is costly and error-prone in field conditions. A tight
+      bounding box reliably detects presence, emergence date, and spatial location.
+      Instance masks are recommended only for specialized laboratory phenotyping.
+    occlusion_strategy: >
+      Box around the outermost branch tips. Flag whether tassel is fully exerted or
+      partially enveloped within the upper leaf whorl.
+
+  # 5. Ear (Cob)
+  ear:
+    class_id: 5
+    display_name: "Ear / Cob"
+    category: "reproductive_organ"
+    primary_annotation_type: "bounding_box"
+    secondary_annotation_type: "instance_segmentation"
+    requires_mask: true
+    requires_box: true
+    phenotyping_traits:
+      - "Ear count per plant (prolificacy)"
+      - "Ear height and node position"
+      - "Ear angle relative to stalk"
+      - "Ear length and girth (post-harvest or dehusked)"
+    justification: >
+      In pre-harvest field imagery, ears appear as thickened husk bundles on the stalk;
+      bounding boxes suffice for node location and count. For dehusked ears, instance
+      masks are essential to measure kernel row length and aspect ratio.
+    occlusion_strategy: >
+      Mark husk-covered ear location. If hidden behind leaf blade, do not annotate
+      hypothetical ear; only annotate visible protrusion or mark as occluded.
+
+  # 6. Silk
+  silk:
+    class_id: 6
+    display_name: "Silk"
+    category: "reproductive_organ"
+    primary_annotation_type: "bounding_box"
+    secondary_annotation_type: "semantic_segmentation"
+    requires_mask: false
+    requires_box: true
+    phenotyping_traits:
+      - "Silking date (R1 growth stage)"
+      - "Anthesis-Silking Interval (ASI - drought stress marker)"
+      - "Silk vigor and color transition (pollination progress)"
+    justification: >
+      Individual silk strands cannot be individually segmented at standard field resolutions.
+      Bounding boxes capture silk emergence and position from the husk tip. Semantic
+      masks (silk vs. non-silk) can be applied for colorimetric silk senescence scoring.
+    occlusion_strategy: >
+      Bounding box encompasses the silk bundle emerging from the ear tip.
+
+  # 7. Kernel
+  kernel:
+    class_id: 7
+    display_name: "Kernel"
+    category: "yield_component"
+    primary_annotation_type: "bounding_box"
+    secondary_annotation_type: "instance_segmentation"
+    requires_mask: false
+    requires_box: true
+    phenotyping_traits:
+      - "Kernel count per ear / per row"
+      - "Kernel row count"
+      - "Kernel size distribution and abortion rate at ear tip"
+      - "Kernel color / endosperm texture"
+    justification: >
+      For ear productivity analysis, hundreds of individual kernels exist per cob.
+      Bounding box centroids or point annotations provide fast, reliable count and
+      spatial density. Instance masks are reserved for 3D seed morphology or defect detection.
+    occlusion_strategy: >
+      Kernels packed together on an ear cob; annotate visible exposed kernels. Aborted
+      or blighted kernels at ear tip are assigned explicit attribute 'kernel_aborted: true'.
+
+  # 8. Disease Lesions
+  disease_lesion:
+    class_id: 8
+    display_name: "Disease Lesions"
+    category: "pathology"
+    primary_annotation_type: "semantic_segmentation"
+    secondary_annotation_type: "bounding_box"
+    requires_mask: true
+    requires_box: false
+    phenotyping_traits:
+      - "Lesion area coverage (% leaf necrosis)"
+      - "Disease severity index"
+      - "Lesion morphology (rectangular for Gray Leaf Spot, elliptical for Northern Corn Leaf Blight, pustules for Common Rust)"
+    justification: >
+      Bounding boxes severely overestimate diseased leaf area because lesions are irregular,
+      elongated, or coalesced. Dense semantic segmentation masks are mandatory to quantify
+      fractional green leaf area versus necrotic tissue for resistance scoring.
+    occlusion_strategy: >
+      Segment visible necrotic and chlorotic tissue. When lesions coalesce, segment the entire
+      continuous lesion cluster. Do not classify ambiguous mechanical tear as fungal lesion.
+
+  # 9. Physical Damage
+  physical_damage:
+    class_id: 9
+    display_name: "Physical Damage"
+    category: "stress_damage"
+    primary_annotation_type: "semantic_segmentation"
+    secondary_annotation_type: "bounding_box"
+    requires_mask: true
+    requires_box: false
+    phenotyping_traits:
+      - "Hail shredding severity"
+      - "Herbicide drift chlorosis"
+      - "Insect feeding holes (e.g. Fall Armyworm leaf whorl damage)"
+      - "Stalk lodging or stem breakage"
+    justification: >
+      Physical tears, missing leaf sections, and insect feeding have irregular geometries.
+      Semantic masks permit precise calculation of lost photosynthetic area without
+      conflating physical damage with fungal pathology.
+    occlusion_strategy: >
+      Annotate missing or torn margins. If leaf is shredded into multiple ribbons,
+      annotate ribbons as parts of the parent leaf instance and the shredded gap as damage.
+
+# ------------------------------------------------------------------------------
+# Quality & Uncertainty Attributes
+# ------------------------------------------------------------------------------
+annotation_attributes:
+  occlusion_level:
+    type: "categorical"
+    values: ["none", "low_<25%", "moderate_25-50%", "heavy_>50%", "truncated_by_boundary"]
+  growth_stage_context:
+    type: "categorical"
+    values: ["VE", "V1-V3", "V4-V8", "V9-VT", "R1_silking", "R2_blister", "R3_milk", "R4_dough", "R5_dent", "R6_maturity"]
+  confidence_flag:
+    type: "categorical"
+    values: ["definite", "ambiguous_boundary", "heavily_occluded", "suspected_artifact"]

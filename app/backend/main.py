@@ -13,34 +13,58 @@ from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from app.backend.config import (
     DEVICE_NAME,
+    MODEL3_CHECKPOINT,
+    MODEL3_1_CHECKPOINT,
+    MODEL3_COB_FILL_V2_CHECKPOINT,
     PROJECT_ROOT,
     SUPPORTED_AUDIO_EXTS,
     SUPPORTED_IMAGE_EXTS,
     SUPPORTED_VIDEO_EXTS,
+    TEMP_MEDIA_DIR,
 )
 from app.backend.services import (
     get_model1,
     get_model2,
+    get_model3,
+    get_model3_1,
+    get_model3_cob_fill,
     process_audio_file,
+    process_cob_fill_v2_image_inference,
+    process_cob_fill_v2_video_inference,
     process_image_inference,
+    process_model3_image_inference,
+    process_model3_video_inference,
+    process_model3_1_image_inference,
+    process_model3_1_video_inference,
     process_query_routing,
     process_video_inference,
     start_server_microphone,
     stop_server_microphone,
 )
+from corn_phenotyping.advisory.cob_fill_advisor import format_cob_fill_summary_text
 from knowledge.assistant import AgriculturalAssistant
+from knowledge.cob_count_responder import build_cob_count_response_text
 from knowledge.database import get_knowledge_base
+from knowledge.model3_responder import build_model3_response_text
 from knowledge.treatment import get_disease_treatment
+from router.query_router import route_multimodal_query
 from router.response_mode import detect_response_mode
 from video.frame_extractor import (
     MAX_VIDEO_SIZE_BYTES,
     VideoProcessingError,
+)
+from corn_phenotyping.phenotyping.schemas import (
+    FruitCountResult,
+    FruitDetection,
+    KernelFillAssessment,
+    TrackingSummary,
+    UnifiedMultimodalAnalysisResult,
 )
 
 # Configure logging
@@ -253,9 +277,23 @@ async def api_root():
         "models": {
             "model1": "Plant Identification (Model 1 - EfficientNet-B2 52 crops)",
             "model2": "Disease & Healthy Classification (Model 2 Retrained V4 - EfficientNet-B2 233 classes)",
+            "model3": "Unified Corn Phenotyping (Model 3 - EfficientNet-B0 FPN + FCOS Ears/Parts/Seed/Pathology)",
+            "model3_1": "Corn Cob Detection & Counting (Model 3.1 - YOLOX-S Single-Class Cob Counter + Tracker)",
             "audio": "faster-whisper",
         },
     }
+
+
+@app.get("/api/media/{filename}")
+async def serve_generated_media(filename: str):
+    """Serve safely scoped annotated video previews generated during Model 3.1 video tracking."""
+    safe_name = Path(filename).name
+    if not safe_name or safe_name != filename or not (safe_name.startswith("cob_tracked_") and safe_name.endswith(".mp4")):
+        raise HTTPException(status_code=400, detail="Invalid media filename.")
+    target = (TEMP_MEDIA_DIR / safe_name).resolve()
+    if not target.exists() or target.parent != TEMP_MEDIA_DIR.resolve():
+        raise HTTPException(status_code=404, detail="Media file not found.")
+    return FileResponse(path=target, media_type="video/mp4", filename=safe_name)
 
 
 @app.get("/health")
@@ -266,6 +304,9 @@ async def health_check():
     from app.backend.config import (
         MODEL1_CHECKPOINT,
         MODEL2_CHECKPOINT,
+        MODEL3_CHECKPOINT,
+        MODEL3_1_CHECKPOINT,
+        MODEL3_COB_FILL_V2_CHECKPOINT,
         WHISPER_MODEL_SIZE,
     )
     return {
@@ -284,6 +325,24 @@ async def health_check():
                 "loaded": srv._MODEL2_V4 is not None,
                 "checkpoint": str(MODEL2_CHECKPOINT),
                 "available": MODEL2_CHECKPOINT.exists(),
+            },
+            "model3": {
+                "name": "Unified Corn Phenotyping Model 3 (Ears, Plant Parts, Seed Regions, Pathology)",
+                "loaded": srv.model_manager.is_model3_loaded,
+                "checkpoint": str(MODEL3_CHECKPOINT),
+                "available": MODEL3_CHECKPOINT.exists(),
+            },
+            "model3_1": {
+                "name": "Corn Cob Detection & Counting Model 3.1 (YOLOX-S + Multi-Frame Tracker)",
+                "loaded": srv.model_manager.is_model3_1_loaded,
+                "checkpoint": str(MODEL3_1_CHECKPOINT),
+                "available": MODEL3_1_CHECKPOINT.exists(),
+            },
+            "model3_cob_fill": {
+                "name": "Corn Cob Fill v2 Segmentation & Agronomic Advisor (Filled / Empty / Diseased)",
+                "loaded": srv.model_manager.is_model3_cob_fill_loaded,
+                "checkpoint": str(MODEL3_COB_FILL_V2_CHECKPOINT),
+                "available": MODEL3_COB_FILL_V2_CHECKPOINT.exists(),
             },
             "audio": {
                 "model_size": WHISPER_MODEL_SIZE,
@@ -758,7 +817,7 @@ async def unified_chat_endpoint(
     image_file: Optional[UploadFile] = File(None),
     video_file: Optional[UploadFile] = File(None),
     target_frames: Optional[int] = Form(None),
-    sample_fps: Optional[float] = Form(2.0),
+    sample_fps: Optional[float] = Form(None),
 ):
     """Coordinate multimodal inputs (typed text, speech, image, video).
 
@@ -906,13 +965,18 @@ async def unified_chat_endpoint(
     # Detect Response Mode based strictly on the user's explicit instruction
     mode_result = detect_response_mode(user_instruction, has_media=has_image or has_video)
     response_mode = mode_result.mode.value
-    visible_cards = mode_result.visible_cards
+    visible_cards = dict(mode_result.visible_cards)
 
     final_query = user_instruction
 
-    # Route Intent
+    # Route Intent (with visual context flags so follow-up count queries resolve cleanly)
     if final_query:
-        routing = await run_in_threadpool(process_query_routing, final_query)
+        routing = await run_in_threadpool(
+            process_query_routing,
+            final_query,
+            has_image=has_image,
+            has_video=has_video,
+        )
     else:
         routing = {
             "intent": "media_default_analysis" if (has_image or has_video) else "unknown",
@@ -920,28 +984,88 @@ async def unified_chat_endpoint(
             "visible_cards": visible_cards,
             "needs_model1": True if (has_image or has_video) else False,
             "needs_model2": True if (has_image or has_video) else False,
+            "needs_model3": False,
+            "needs_model3_1": False,
+            "needs_cob_fill_advisor": False,
+            "needs_phenotyping": False,
             "needs_rag": True,
         }
 
+    needs_model1 = bool(routing.get("needs_model1", False))
+    needs_model2 = bool(routing.get("needs_model2", False))
+    needs_model3 = bool(routing.get("needs_model3", False)) and (has_image or has_video)
+    needs_model3_1 = bool(routing.get("needs_model3_1", False)) and (has_image or has_video)
+    needs_cob_fill_advisor = bool(routing.get("needs_cob_fill_advisor", False)) and (has_image or has_video)
+    needs_phenotyping = bool(
+        routing.get("needs_phenotyping", False)
+        or needs_model3
+        or needs_model3_1
+        or needs_cob_fill_advisor
+    )
+    needs_rag = bool(routing.get("needs_rag", False))
+    explicit_fill_requested = bool(visible_cards.get("kernel_fill") or routing.get("needs_kernel_fill"))
+    m31_target_class = (routing.get("context") or {}).get("model3_1_target_class")
+
+    selected_models: list[str] = []
+    if (has_image or has_video) and needs_model1:
+        selected_models.append("Model 1 (Crop ID)")
+    if (has_image or has_video) and needs_model2:
+        selected_models.append("Model 2 (Disease)")
+    if needs_model3:
+        selected_models.append("Model 3 (Corn Phenotyping)")
+    if needs_model3_1:
+        if m31_target_class == "apple":
+            selected_models.append("Model 3.1 (Apple Detection)")
+        elif m31_target_class == "tomato":
+            selected_models.append("Model 3.1 (Tomato Detection)")
+        elif m31_target_class == "corn_cob":
+            selected_models.append("Model 3.1 (Corn Cob Detection)")
+        else:
+            selected_models.append("Model 3.1 (Corn Cob, Tomato & Apple Detection)")
+    if needs_cob_fill_advisor:
+        selected_models.append("Model 3 Cob-Fill v2 (Fill & Advisor)")
+    if needs_rag and not selected_models:
+        selected_models.append("Knowledge Base")
+
     routing_meta = {
-        "needs_model1": routing.get("needs_model1", False),
-        "needs_model2": routing.get("needs_model2", False),
-        "needs_rag": routing.get("needs_rag", False),
+        "needs_model1": needs_model1,
+        "needs_model2": needs_model2,
+        "needs_model3": needs_model3,
+        "needs_model3_1": needs_model3_1,
+        "model3_1_target_class": m31_target_class,
+        "needs_cob_fill_advisor": needs_cob_fill_advisor,
+        "needs_phenotyping": needs_phenotyping,
+        "needs_rag": needs_rag,
+        "selected_models": selected_models,
     }
 
-    # Model 1 Image & Video Inference execution
+    # Vision Inference Execution (Sequential & VRAM-Safe across Model 1 -> Model 2 -> Model 3 -> Model 3.1 -> Cob-Fill v2)
     image_result = None
     video_result = None
+    model3_result = None
+    model3_1_result = None
+    cob_fill_result = None
     t_image_ms = 0.0
     t_video_ms = 0.0
+    t_model3_ms = 0.0
+    t_model3_1_ms = 0.0
+    t_cob_fill_ms = 0.0
 
     if image_file is not None:
-        t_img0 = time.perf_counter()
         img_bytes = await image_file.read()
-        if img_bytes:
+        if img_bytes and (
+            needs_model1
+            or needs_model2
+            or (not needs_model3 and not needs_model3_1 and not needs_cob_fill_advisor)
+        ):
+            t_img0 = time.perf_counter()
             try:
                 async with _INFERENCE_SEMAPHORE:
-                    image_result = await run_in_threadpool(process_image_inference, img_bytes)
+                    image_result = await run_in_threadpool(
+                        process_image_inference,
+                        img_bytes,
+                        run_model2=needs_model2,
+                    )
             except FileNotFoundError as exc:
                 logger.warning(f"Image inference skipped (checkpoint missing): {exc}")
                 image_result = {
@@ -958,59 +1082,195 @@ async def unified_chat_endpoint(
                     "confidence": 0.0,
                     "message": f"Image processing failed: {str(exc)}",
                 }
-        t_image_ms = (time.perf_counter() - t_img0) * 1000
+            t_image_ms = (time.perf_counter() - t_img0) * 1000
+
+        if img_bytes and needs_model3 and not mode_result.is_unrecognized:
+            t_m3_0 = time.perf_counter()
+            try:
+                async with _INFERENCE_SEMAPHORE:
+                    model3_result = await run_in_threadpool(
+                        process_model3_image_inference,
+                        img_bytes,
+                        existing_image_result=image_result,
+                    )
+            except Exception as exc:
+                logger.error(f"Model 3 image processing failure: {exc}", exc_info=True)
+                model3_result = {
+                    "status": "error",
+                    "message": f"Model 3 processing failed: {str(exc)}",
+                    "ear_count": 0,
+                    "ear_detections": [],
+                }
+            t_model3_ms = (time.perf_counter() - t_m3_0) * 1000
+
+        if img_bytes and needs_model3_1 and not mode_result.is_unrecognized:
+            t_m31_0 = time.perf_counter()
+            try:
+                async with _INFERENCE_SEMAPHORE:
+                    model3_1_result = await run_in_threadpool(
+                        process_model3_1_image_inference,
+                        img_bytes,
+                        target_class=m31_target_class,
+                    )
+            except Exception as exc:
+                logger.error(f"Model 3.1 image processing failure: {exc}", exc_info=True)
+                model3_1_result = {
+                    "status": "error",
+                    "message": f"Model 3.1 processing failed: {str(exc)}",
+                    "cob_count": 0,
+                    "cob_detections": [],
+                }
+            t_model3_1_ms = (time.perf_counter() - t_m31_0) * 1000
+
+        if img_bytes and needs_cob_fill_advisor and not mode_result.is_unrecognized:
+            t_cf0 = time.perf_counter()
+            try:
+                async with _INFERENCE_SEMAPHORE:
+                    cob_fill_result = await run_in_threadpool(
+                        process_cob_fill_v2_image_inference,
+                        img_bytes,
+                        query=final_query,
+                        existing_image_result=image_result,
+                        explicit_fill_requested=explicit_fill_requested,
+                    )
+            except Exception as exc:
+                logger.error(f"Model 3 Cob-Fill v2 image processing failure: {exc}", exc_info=True)
+                cob_fill_result = {
+                    "status": "error",
+                    "assessable": False,
+                    "message": f"Cob-Fill v2 processing failed: {str(exc)}",
+                }
+            t_cob_fill_ms = (time.perf_counter() - t_cf0) * 1000
 
     if video_file is not None and vid_bytes:
-        t_vid0 = time.perf_counter()
         try:
             parsed_target = int(target_frames.default if hasattr(target_frames, "default") else target_frames) if target_frames is not None else None
         except Exception:
             parsed_target = None
         try:
-            parsed_fps = float(sample_fps.default if hasattr(sample_fps, "default") else sample_fps) if sample_fps is not None else 2.0
+            raw_fps = sample_fps.default if hasattr(sample_fps, "default") else sample_fps
+            parsed_fps = float(raw_fps) if raw_fps is not None else 2.0
+            parsed_fps_m31 = float(raw_fps) if raw_fps is not None else 4.0
         except Exception:
             parsed_fps = 2.0
+            parsed_fps_m31 = 4.0
 
-        try:
-            async with _VIDEO_SEMAPHORE:
-                async with _INFERENCE_SEMAPHORE:
-                    video_result = await run_in_threadpool(
-                        process_video_inference,
-                        vid_bytes,
-                        original_filename=video_file.filename or "video.mp4",
-                        target_frames=parsed_target,
-                        sample_fps=parsed_fps,
-                    )
-        except (VideoProcessingError, ValueError) as exc:
-            logger.warning(f"Video validation constraint failed: {exc}")
-            raise HTTPException(status_code=400, detail=str(exc))
-        except FileNotFoundError as exc:
-            logger.warning(f"Video inference skipped (checkpoint missing): {exc}")
-            video_result = {
-                "status": "unavailable",
-                "predicted_crop": None,
-                "confidence": 0.0,
-                "message": f"Video model checkpoint unavailable: {str(exc)}",
-            }
-        except Exception as exc:
-            logger.error(f"Video inference processing failure: {exc}", exc_info=True)
-            video_result = {
-                "status": "error",
-                "predicted_crop": None,
-                "confidence": 0.0,
-                "message": f"Video processing failed: {str(exc)}",
-            }
-        t_video_ms = (time.perf_counter() - t_vid0) * 1000
+        if needs_model1 or needs_model2 or (not needs_model3 and not needs_model3_1 and not needs_cob_fill_advisor):
+            t_vid0 = time.perf_counter()
+            try:
+                async with _VIDEO_SEMAPHORE:
+                    async with _INFERENCE_SEMAPHORE:
+                        video_result = await run_in_threadpool(
+                            process_video_inference,
+                            vid_bytes,
+                            original_filename=video_file.filename or "video.mp4",
+                            target_frames=parsed_target,
+                            sample_fps=parsed_fps,
+                            run_model2=needs_model2,
+                        )
+            except (VideoProcessingError, ValueError) as exc:
+                logger.warning(f"Video validation constraint failed: {exc}")
+                raise HTTPException(status_code=400, detail=str(exc))
+            except FileNotFoundError as exc:
+                logger.warning(f"Video inference skipped (checkpoint missing): {exc}")
+                video_result = {
+                    "status": "unavailable",
+                    "predicted_crop": None,
+                    "confidence": 0.0,
+                    "message": f"Video model checkpoint unavailable: {str(exc)}",
+                }
+            except Exception as exc:
+                logger.error(f"Video inference processing failure: {exc}", exc_info=True)
+                video_result = {
+                    "status": "error",
+                    "predicted_crop": None,
+                    "confidence": 0.0,
+                    "message": f"Video processing failed: {str(exc)}",
+                }
+            t_video_ms = (time.perf_counter() - t_vid0) * 1000
 
-    # Extract Model 1 & Model 2 result structures
+        if needs_model3 and not mode_result.is_unrecognized:
+            t_m3_0 = time.perf_counter()
+            try:
+                async with _VIDEO_SEMAPHORE:
+                    async with _INFERENCE_SEMAPHORE:
+                        model3_result = await run_in_threadpool(
+                            process_model3_video_inference,
+                            vid_bytes,
+                            original_filename=video_file.filename or "video.mp4",
+                            target_frames=parsed_target,
+                            sample_fps=parsed_fps,
+                            existing_video_result=video_result,
+                        )
+            except Exception as exc:
+                logger.error(f"Model 3 video processing failure: {exc}", exc_info=True)
+                model3_result = {
+                    "status": "error",
+                    "message": f"Model 3 video processing failed: {str(exc)}",
+                    "unique_ear_count": 0,
+                    "frame_results": [],
+                }
+            t_model3_ms = (time.perf_counter() - t_m3_0) * 1000
+
+        if needs_model3_1 and not mode_result.is_unrecognized:
+            t_m31_0 = time.perf_counter()
+            try:
+                async with _VIDEO_SEMAPHORE:
+                    async with _INFERENCE_SEMAPHORE:
+                        model3_1_result = await run_in_threadpool(
+                            process_model3_1_video_inference,
+                            vid_bytes,
+                            original_filename=video_file.filename or "video.mp4",
+                            target_frames=parsed_target,
+                            sample_fps=parsed_fps_m31,
+                            target_class=m31_target_class,
+                        )
+            except Exception as exc:
+                logger.error(f"Model 3.1 video processing failure: {exc}", exc_info=True)
+                model3_1_result = {
+                    "status": "error",
+                    "message": f"Model 3.1 video processing failed: {str(exc)}",
+                    "unique_cob_count": 0,
+                    "frame_results": [],
+                }
+            t_model3_1_ms = (time.perf_counter() - t_m31_0) * 1000
+
+        if needs_cob_fill_advisor and not mode_result.is_unrecognized:
+            t_cf0 = time.perf_counter()
+            try:
+                async with _VIDEO_SEMAPHORE:
+                    async with _INFERENCE_SEMAPHORE:
+                        cob_fill_result = await run_in_threadpool(
+                            process_cob_fill_v2_video_inference,
+                            vid_bytes,
+                            original_filename=video_file.filename or "video.mp4",
+                            query=final_query,
+                            target_frames=parsed_target,
+                            sample_fps=parsed_fps,
+                            existing_video_result=video_result,
+                            explicit_fill_requested=explicit_fill_requested,
+                        )
+            except Exception as exc:
+                logger.error(f"Model 3 Cob-Fill v2 video processing failure: {exc}", exc_info=True)
+                cob_fill_result = {
+                    "status": "error",
+                    "assessable": False,
+                    "is_video": True,
+                    "message": f"Cob-Fill v2 video processing failed: {str(exc)}",
+                }
+            t_cob_fill_ms = (time.perf_counter() - t_cf0) * 1000
+
+    # Extract Model 1, Model 2, and Model 3 result structures
     m1_data = None
     m2_data = None
     annotated_preview = None
+    original_preview = None
 
     if image_result:
         m1_data = image_result.get("model1", image_result)
         m2_data = image_result.get("model2")
         annotated_preview = image_result.get("annotated_preview_url")
+        original_preview = image_result.get("preview_url") or annotated_preview
 
     if video_result:
         m2_data = video_result.get("model2")
@@ -1021,6 +1281,26 @@ async def unified_chat_endpoint(
                 "predicted_class": video_result.get("predicted_class"),
                 "confidence": video_result.get("confidence", 0.0),
             }
+
+    if model3_result:
+        if model3_result.get("annotated_preview_url"):
+            annotated_preview = model3_result["annotated_preview_url"]
+        if not original_preview and model3_result.get("original_preview_url"):
+            original_preview = model3_result["original_preview_url"]
+
+    if model3_1_result:
+        if model3_1_result.get("annotated_preview_url"):
+            annotated_preview = model3_1_result["annotated_preview_url"]
+        if not original_preview and model3_1_result.get("original_preview_url"):
+            original_preview = model3_1_result["original_preview_url"]
+
+    if cob_fill_result:
+        if cob_fill_result.get("annotated_preview_url") and (
+            not annotated_preview or not model3_1_result
+        ):
+            annotated_preview = cob_fill_result["annotated_preview_url"]
+        if not original_preview and cob_fill_result.get("original_preview_url"):
+            original_preview = cob_fill_result["original_preview_url"]
 
     # Standardize visual evidence for the Agricultural Knowledge Assistant
     visual_evidence = None
@@ -1103,6 +1383,32 @@ async def unified_chat_endpoint(
                     "incompatibility_flag": bool(has_valid_crop_vid and has_valid_disease_vid and m2_status == "uncertain" and not m2.get("has_disease")),
                 }
 
+    # Suppress irrelevant low-confidence leaf M1/M2 cards (e.g. peeled cob misclassified as Carrot) when Cob-Fill v2 succeeded
+    suppressed_irrelevant_leaf_cards = False
+    if cob_fill_result and cob_fill_result.get("assessable"):
+        m1_crop_low = str((m1_data or image_result or video_result or {}).get("predicted_crop") or "").lower()
+        try:
+            m1_conf_val = float((m1_data or image_result or video_result or {}).get("confidence") or 0.0)
+        except (TypeError, ValueError):
+            m1_conf_val = 0.0
+        m1_is_non_corn = bool(m1_crop_low and "corn" not in m1_crop_low and "maize" not in m1_crop_low)
+        m2_has_confirmed_dis = bool(m2_data and m2_data.get("status") == "detected" and m2_data.get("has_disease"))
+        m1_guard_rejected = bool((image_result or video_result or {}).get("crop_guard", {}).get("proceed_to_disease_detection") is False)
+        incompat_flag = bool(visual_evidence and visual_evidence.get("incompatibility_flag"))
+        if (m1_is_non_corn and m1_conf_val < 0.80) or m1_guard_rejected or incompat_flag or (
+            m1_is_non_corn and not mode_result.requested_crop and not m2_has_confirmed_dis
+        ):
+            visual_evidence = None
+            m1_data = None
+            image_result = None
+            video_result = None
+            m2_data = None
+            visible_cards["crop"] = False
+            visible_cards["disease"] = False
+            visible_cards["treatment"] = False
+            visible_cards["cob_fill_analysis"] = True
+            suppressed_irrelevant_leaf_cards = True
+
     # Execute deterministic AgriculturalAssistant reasoning and knowledge retrieval
     t_r0 = time.perf_counter()
     assistant = get_session_assistant(session_id)
@@ -1130,7 +1436,49 @@ async def unified_chat_endpoint(
             "text": assistant_message,
         }
         knowledge_sources = []
-    elif image_result and image_result.get("validation", {}).get("valid") is False:
+    elif (
+        (model3_result is not None or model3_1_result is not None or cob_fill_result is not None)
+        and (
+            (not needs_model1 and not needs_model2 and not needs_rag)
+            or suppressed_irrelevant_leaf_cards
+        )
+    ):
+        # Pure Model 3 / Model 3.1 / Cob-Fill v2 corn flow (image or video)
+        msg_parts: list[str] = []
+        if model3_1_result is not None:
+            m31_text = build_cob_count_response_text(
+                query=final_query,
+                cob_result=model3_1_result,
+                is_video=has_video,
+            )
+            if m31_text:
+                msg_parts.append(m31_text)
+        if cob_fill_result is not None:
+            cf_text = format_cob_fill_summary_text(cob_fill_result, query=final_query)
+            if cf_text:
+                msg_parts.append(cf_text)
+        if model3_result is not None:
+            m3_text = build_model3_response_text(
+                query=final_query,
+                model3=model3_result,
+                is_video=has_video,
+            )
+            if m3_text:
+                msg_parts.append(m3_text)
+        assistant_message = "\n\n".join(msg_parts) if msg_parts else "Corn analysis completed."
+        knowledge_data = {
+            "status": (cob_fill_result or model3_1_result or model3_result or {}).get("status", "success"),
+            "text": assistant_message,
+            "model3": model3_result,
+            "model3_1": model3_1_result,
+            "cob_fill_analysis": cob_fill_result,
+        }
+    elif (
+        image_result
+        and image_result.get("validation", {}).get("valid") is False
+        and model3_1_result is None
+        and cob_fill_result is None
+    ):
         val_msg = image_result.get("validation", {}).get("message") or image_result.get("message")
         assistant_message = val_msg
         knowledge_data = {
@@ -1138,7 +1486,13 @@ async def unified_chat_endpoint(
             "reason_code": image_result.get("validation", {}).get("reason_code"),
             "text": assistant_message,
         }
-    elif image_result and image_result.get("crop_guard", {}).get("proceed_to_disease_detection") is False:
+    elif (
+        image_result
+        and image_result.get("crop_guard", {}).get("proceed_to_disease_detection") is False
+        and model3_result is None
+        and model3_1_result is None
+        and not (cob_fill_result and cob_fill_result.get("assessable"))
+    ):
         guard_msg = image_result.get("crop_guard", {}).get("user_message") or image_result.get("message")
         assistant_message = guard_msg
         knowledge_data = {
@@ -1146,10 +1500,16 @@ async def unified_chat_endpoint(
             "reason_code": image_result.get("crop_guard", {}).get("reason_code"),
             "text": assistant_message,
         }
-    elif video_result and (
-        ((video_result.get("crop_guard") or {}).get("proceed_to_disease_detection") is False)
-        or video_result.get("valid_plant_frames", 0) == 0
-        or video_result.get("status") in ("rejected", "error")
+    elif (
+        video_result
+        and model3_result is None
+        and model3_1_result is None
+        and not (cob_fill_result and cob_fill_result.get("assessable"))
+        and (
+            ((video_result.get("crop_guard") or {}).get("proceed_to_disease_detection") is False)
+            or video_result.get("valid_plant_frames", 0) == 0
+            or video_result.get("status") in ("rejected", "error")
+        )
     ):
         video_guard = video_result.get("crop_guard") or {}
         video_msg = (
@@ -1167,14 +1527,50 @@ async def unified_chat_endpoint(
         }
     else:
         try:
-            kb_resp = await run_in_threadpool(
-                assistant.answer_query,
-                query=final_query,
-                visual_result=visual_evidence,
-            )
-            assistant_message = kb_resp.text
-            knowledge_data = kb_resp.to_dict()
-            knowledge_sources = kb_resp.sources
+            kb_parts: list[str] = []
+            kb_resp = None
+            if visual_evidence is not None or not model3_result:
+                kb_resp = await run_in_threadpool(
+                    assistant.answer_query,
+                    query=final_query,
+                    visual_result=visual_evidence,
+                )
+                if kb_resp.text:
+                    kb_parts.append(kb_resp.text)
+                knowledge_data = kb_resp.to_dict()
+                knowledge_sources = kb_resp.sources
+            elif image_result and image_result.get("crop_guard", {}).get("proceed_to_disease_detection") is False:
+                guard_msg = image_result.get("crop_guard", {}).get("user_message") or image_result.get("message")
+                if guard_msg and not model3_1_result and not (cob_fill_result and cob_fill_result.get("assessable")):
+                    kb_parts.append(guard_msg)
+                knowledge_data = {"status": "partial_crop_guard", "text": guard_msg or ""}
+
+            if model3_1_result is not None:
+                m31_text = build_cob_count_response_text(
+                    query=final_query,
+                    cob_result=model3_1_result,
+                    is_video=has_video,
+                )
+                if m31_text:
+                    kb_parts.append(m31_text)
+
+            if cob_fill_result is not None:
+                cf_text = format_cob_fill_summary_text(cob_fill_result, query=final_query)
+                if cf_text:
+                    kb_parts.append(cf_text)
+
+            if model3_result is not None:
+                m3_text = build_model3_response_text(
+                    query=final_query,
+                    model3=model3_result,
+                    is_video=has_video,
+                )
+                if m3_text:
+                    kb_parts.append(m3_text)
+
+            assistant_message = "\n\n".join(kb_parts) if kb_parts else "Analysis completed."
+            if knowledge_data and isinstance(knowledge_data, dict):
+                knowledge_data["text"] = assistant_message
         except Exception as exc:
             logger.error(f"AgriculturalAssistant reasoning error: {exc}", exc_info=True)
             assistant_message = (
@@ -1194,6 +1590,9 @@ async def unified_chat_endpoint(
         "audio_ms": round(t_audio_ms, 2),
         "image_ms": round(t_image_ms, 2),
         "video_ms": round(t_video_ms, 2),
+        "model3_ms": round(t_model3_ms, 2),
+        "model3_1_ms": round(t_model3_1_ms, 2),
+        "cob_fill_ms": round(t_cob_fill_ms, 2),
         "reasoning_ms": round(t_reason_ms, 2),
         "total_ms": round(t_total_ms, 2),
     }
@@ -1250,17 +1649,22 @@ async def unified_chat_endpoint(
             "response_mode": response_mode,
             "visible_cards": visible_cards,
             "routing_metadata": routing_meta,
+            "selected_models": selected_models,
         },
         "model1": m1_data or image_result,
         "video_inference": video_result,
         "model2": m2_data or {
             "status": "not_applicable",
-            "message": "No visual media provided for disease detection.",
+            "message": "No visual media provided for disease detection." if not (has_image or has_video) else "Disease detection not requested for this instruction.",
         },
+        "model3": model3_result,
+        "model3_1": model3_1_result,
+        "cob_fill_analysis": cob_fill_result,
         "treatment": treatment_payload,
         "knowledge": knowledge_data,
         "knowledge_sources": knowledge_sources,
         "annotated_preview_url": annotated_preview,
+        "original_image_url": original_preview,
         "unified_state": {
             "input_types": inputs_dict,
             "language": detected_language,
@@ -1270,6 +1674,7 @@ async def unified_chat_endpoint(
             "response_mode": response_mode,
             "visible_cards": visible_cards,
             "routing_metadata": routing_meta,
+            "selected_models": selected_models,
         },
         "debug": {
             "input_types": inputs_dict,
@@ -1279,11 +1684,443 @@ async def unified_chat_endpoint(
             "visible_cards": visible_cards,
             "needs_model1": routing_meta["needs_model1"],
             "needs_model2": routing_meta["needs_model2"],
+            "needs_model3": routing_meta["needs_model3"],
+            "needs_model3_1": routing_meta["needs_model3_1"],
+            "needs_cob_fill_advisor": routing_meta["needs_cob_fill_advisor"],
+            "needs_phenotyping": routing_meta["needs_phenotyping"],
             "needs_rag": routing_meta["needs_rag"],
+            "selected_models": selected_models,
             "device": DEVICE_NAME,
             "perf_timing": perf_timing,
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# Phase 1: Unified Multimodal Plant Analysis System Endpoint
+# ---------------------------------------------------------------------------
+@app.post("/api/analyze/unified", response_model=None)
+@app.post("/api/unified/analyze", response_model=None)
+async def analyze_unified_multimodal(
+    file: UploadFile = File(..., description="Uploaded plant image or video file"),
+    text: Optional[str] = Form(None, description="Optional text instruction describing desired analysis"),
+    audio: Optional[UploadFile] = File(None, description="Optional audio recording with spoken instructions"),
+    session_id: Optional[str] = Form(None),
+):
+    """
+    Unified Multimodal Plant Analysis System Entry Point (Phase 1).
+    Accepts:
+      - Visual Media: Image (.jpg, .png, etc.) or Video (.mp4, .mov, etc.)
+      - Instruction: Typed text and/or spoken voice audio
+    Returns:
+      Consolidated diagnostics containing Crop ID (Model 1), Disease Classification (Model 2),
+      Fruit Counting / Video Tracking, Corn Kernel-Fill, and Evidence-Grounded Recommendations.
+    """
+    t_start = time.perf_counter()
+    latencies: dict[str, float] = {}
+
+    # 1. Inspect visual media
+    filename = file.filename or "media"
+    ext = Path(filename).suffix.lower()
+    if ext not in (SUPPORTED_IMAGE_EXTS | SUPPORTED_VIDEO_EXTS):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported visual media format '{ext}'. Supported: {sorted(list(SUPPORTED_IMAGE_EXTS | SUPPORTED_VIDEO_EXTS))}",
+        )
+    is_video = ext in SUPPORTED_VIDEO_EXTS
+    media_bytes = await file.read()
+    if not media_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+    # 2. Process Audio Instruction if provided
+    audio_text = None
+    if audio is not None:
+        t_a0 = time.perf_counter()
+        audio_bytes = await audio.read()
+        if audio_bytes:
+            try:
+                async with _AUDIO_SEMAPHORE:
+                    audio_res = await run_in_threadpool(
+                        process_audio_file,
+                        audio_bytes,
+                        original_filename=audio.filename or "instruction.wav",
+                    )
+                audio_text = audio_res.get("text", "").strip()
+            finally:
+                import app.backend.services as srv
+                srv.model_manager.unload_whisper()
+        latencies["audio_transcription_ms"] = round((time.perf_counter() - t_a0) * 1000, 2)
+
+    # 3. Combine Instructions & Route Query
+    t_r0 = time.perf_counter()
+    combined_query_parts = []
+    if text and text.strip():
+        combined_query_parts.append(text.strip())
+    if audio_text:
+        combined_query_parts.append(audio_text)
+    instruction = " ".join(combined_query_parts) if combined_query_parts else ""
+
+    routing = await run_in_threadpool(
+        route_multimodal_query,
+        text=instruction or None,
+        image_path=filename if not is_video else None,
+        video_path=filename if is_video else None,
+    )
+    latencies["query_routing_ms"] = round((time.perf_counter() - t_r0) * 1000, 2)
+
+    # Determine required capabilities
+    has_instruction = bool(instruction)
+    needs_m1 = routing.needs_model1 or not has_instruction
+    needs_m2 = routing.needs_model2 or not has_instruction
+    needs_m3 = bool(getattr(routing, "needs_model3", False))
+    needs_m3_1 = bool(getattr(routing, "needs_model3_1", False))
+    needs_cob_fill = bool(getattr(routing, "needs_cob_fill_advisor", False))
+    needs_fruit = routing.needs_fruit_counting
+    needs_kernel = routing.needs_kernel_fill
+    needs_rag = routing.needs_rag
+
+    requested_caps = {
+        "crop_identification": needs_m1,
+        "disease_identification": needs_m2,
+        "corn_phenotyping": needs_m3,
+        "corn_cob_counting": needs_m3_1,
+        "cob_fill_advisor": needs_cob_fill,
+        "fruit_counting": needs_fruit,
+        "kernel_fill_assessment": needs_kernel,
+        "treatment_advisory": needs_rag,
+    }
+
+    # 4. Execute Visual Analysis (Model 1, Model 2, Model 3, Model 3.1 & Cob-Fill v2)
+    crop_res = None
+    disease_res = None
+    vis_data = None
+    vid_data = None
+    m3_data = None
+    m3_1_data = None
+    cob_fill_data = None
+    frames_analyzed = 1
+    explicit_fill_req = bool((routing.visible_cards or {}).get("kernel_fill") or needs_kernel)
+    m31_target_class = (getattr(routing, "context", None) or {}).get("model3_1_target_class")
+
+    if not is_video:
+        if needs_m1 or needs_m2:
+            t_v0 = time.perf_counter()
+            async with _INFERENCE_SEMAPHORE:
+                vis_data = await run_in_threadpool(
+                    process_image_inference,
+                    media_bytes,
+                    run_model2=needs_m2,
+                )
+            latencies["vision_inference_ms"] = round((time.perf_counter() - t_v0) * 1000, 2)
+
+            if needs_m1:
+                crop_res = {
+                    "status": vis_data.get("status", "success"),
+                    "crop": vis_data.get("predicted_crop"),
+                    "confidence": vis_data.get("confidence", 0.0),
+                    "is_plant": vis_data.get("is_plant", True),
+                }
+            if needs_m2:
+                m2_sub = vis_data.get("model2") or {}
+                disease_res = {
+                    "status": m2_sub.get("status", "uncertain"),
+                    "disease": m2_sub.get("primary_disease_slug") or m2_sub.get("primary_disease"),
+                    "confidence": m2_sub.get("confidence", 0.0),
+                    "is_healthy": m2_sub.get("status") == "healthy",
+                }
+        if needs_m3 or needs_kernel:
+            t_m3_0 = time.perf_counter()
+            async with _INFERENCE_SEMAPHORE:
+                m3_data = await run_in_threadpool(
+                    process_model3_image_inference,
+                    media_bytes,
+                    existing_image_result=vis_data,
+                )
+            latencies["model3_phenotyping_ms"] = round((time.perf_counter() - t_m3_0) * 1000, 2)
+        if needs_m3_1:
+            t_m31_0 = time.perf_counter()
+            async with _INFERENCE_SEMAPHORE:
+                m3_1_data = await run_in_threadpool(
+                    process_model3_1_image_inference,
+                    media_bytes,
+                    target_class=m31_target_class,
+                )
+            latencies["model3_1_cob_detection_ms"] = round((time.perf_counter() - t_m31_0) * 1000, 2)
+        if needs_cob_fill:
+            t_cf0 = time.perf_counter()
+            async with _INFERENCE_SEMAPHORE:
+                cob_fill_data = await run_in_threadpool(
+                    process_cob_fill_v2_image_inference,
+                    media_bytes,
+                    query=instruction,
+                    existing_image_result=vis_data,
+                    explicit_fill_requested=explicit_fill_req,
+                )
+            latencies["model3_cob_fill_v2_ms"] = round((time.perf_counter() - t_cf0) * 1000, 2)
+    else:
+        # Video input
+        if needs_m1 or needs_m2:
+            t_v0 = time.perf_counter()
+            async with _VIDEO_SEMAPHORE:
+                async with _INFERENCE_SEMAPHORE:
+                    vid_data = await run_in_threadpool(
+                        process_video_inference,
+                        media_bytes,
+                        original_filename=filename,
+                        target_frames=12,
+                        sample_fps=2.0,
+                        run_model2=needs_m2,
+                    )
+            latencies["vision_inference_ms"] = round((time.perf_counter() - t_v0) * 1000, 2)
+            frames_analyzed = vid_data.get("frames_processed", 12)
+
+            if needs_m1:
+                crop_res = {
+                    "status": vid_data.get("status", "success"),
+                    "crop": vid_data.get("predicted_crop"),
+                    "confidence": vid_data.get("confidence", 0.0),
+                }
+            if needs_m2:
+                m2_sub = vid_data.get("model2") or {}
+                disease_res = {
+                    "status": m2_sub.get("status", "uncertain"),
+                    "disease": m2_sub.get("primary_disease_slug") or m2_sub.get("primary_disease"),
+                    "confidence": m2_sub.get("confidence", 0.0),
+                    "is_healthy": m2_sub.get("status") == "healthy",
+                }
+        if needs_m3 or needs_kernel:
+            t_m3_0 = time.perf_counter()
+            async with _VIDEO_SEMAPHORE:
+                async with _INFERENCE_SEMAPHORE:
+                    m3_data = await run_in_threadpool(
+                        process_model3_video_inference,
+                        media_bytes,
+                        original_filename=filename,
+                        target_frames=12,
+                        sample_fps=2.0,
+                        existing_video_result=vid_data,
+                    )
+            latencies["model3_phenotyping_ms"] = round((time.perf_counter() - t_m3_0) * 1000, 2)
+            frames_analyzed = m3_data.get("frames_processed", frames_analyzed)
+        if needs_m3_1:
+            t_m31_0 = time.perf_counter()
+            async with _VIDEO_SEMAPHORE:
+                async with _INFERENCE_SEMAPHORE:
+                    m3_1_data = await run_in_threadpool(
+                        process_model3_1_video_inference,
+                        media_bytes,
+                        original_filename=filename,
+                        target_frames=48,
+                        sample_fps=4.0,
+                        target_class=m31_target_class,
+                    )
+            latencies["model3_1_cob_detection_ms"] = round((time.perf_counter() - t_m31_0) * 1000, 2)
+            frames_analyzed = m3_1_data.get("frames_processed", frames_analyzed)
+        if needs_cob_fill:
+            t_cf0 = time.perf_counter()
+            async with _VIDEO_SEMAPHORE:
+                async with _INFERENCE_SEMAPHORE:
+                    cob_fill_data = await run_in_threadpool(
+                        process_cob_fill_v2_video_inference,
+                        media_bytes,
+                        original_filename=filename,
+                        query=instruction,
+                        target_frames=8,
+                        sample_fps=2.0,
+                        existing_video_result=vid_data,
+                        explicit_fill_requested=explicit_fill_req,
+                    )
+            latencies["model3_cob_fill_v2_ms"] = round((time.perf_counter() - t_cf0) * 1000, 2)
+
+    # 5. Phenotyping: Fruit Counting & Video Tracking
+    fruit_res = None
+    tracking_sum = None
+    if m3_data is not None and needs_m3:
+        m3_ok = m3_data.get("status") in ("success", "partial_warning", "available")
+        if is_video:
+            t_sum_raw = m3_data.get("tracking_summary")
+            if t_sum_raw:
+                tracking_sum = TrackingSummary(**t_sum_raw)
+            ear_total = int(m3_data.get("unique_ear_count") or 0)
+            fruit_res = FruitCountResult(
+                status="success" if m3_ok else str(m3_data.get("status", "unavailable")),
+                total_unique_count=ear_total,
+                visible_fruits=[],
+                mean_confidence=0.0,
+                uncertainty_flag=not m3_ok,
+                uncertainty_reason=m3_data.get("suitability_reason") or m3_data.get("suitability_warning"),
+                is_video=True,
+                total_frames_analyzed=frames_analyzed,
+            )
+        else:
+            ear_dets = m3_data.get("ear_detections") or []
+            vis_fruits = [
+                FruitDetection(
+                    track_id=d.get("track_id"),
+                    bbox=d.get("bbox_norm", [0.0, 0.0, 0.0, 0.0]),
+                    confidence=float(d.get("confidence", 0.0)),
+                    class_name="ear",
+                )
+                for d in ear_dets
+            ]
+            mean_c = round(sum(f.confidence for f in vis_fruits) / len(vis_fruits), 4) if vis_fruits else 0.0
+            fruit_res = FruitCountResult(
+                status="success" if m3_ok else str(m3_data.get("status", "unavailable")),
+                total_unique_count=int(m3_data.get("ear_count") or 0),
+                visible_fruits=vis_fruits,
+                mean_confidence=mean_c,
+                uncertainty_flag=not m3_ok,
+                uncertainty_reason=m3_data.get("suitability_reason") or m3_data.get("suitability_warning"),
+                is_video=False,
+                total_frames_analyzed=1,
+            )
+    elif m3_1_data is not None:
+        m31_ok = m3_1_data.get("status") in ("success", "partial_warning", "available")
+        if is_video:
+            t_sum_raw = m3_1_data.get("tracking_summary")
+            if t_sum_raw:
+                tracking_sum = TrackingSummary(**t_sum_raw)
+            cob_total = int(m3_1_data.get("unique_cob_count") or 0)
+            fruit_res = FruitCountResult(
+                status="success" if m31_ok else str(m3_1_data.get("status", "unavailable")),
+                total_unique_count=cob_total,
+                visible_fruits=[],
+                mean_confidence=0.0,
+                uncertainty_flag=not m31_ok,
+                uncertainty_reason=m3_1_data.get("suitability_reason") or m3_1_data.get("suitability_warning"),
+                is_video=True,
+                total_frames_analyzed=frames_analyzed,
+            )
+        else:
+            cob_dets = m3_1_data.get("cob_detections") or []
+            vis_fruits = [
+                FruitDetection(
+                    track_id=d.get("track_id"),
+                    bbox=d.get("bbox_norm", [0.0, 0.0, 0.0, 0.0]),
+                    confidence=float(d.get("confidence", 0.0)),
+                    class_name=str(d.get("class_name") or "corn_cob"),
+                    class_id=d.get("class_id"),
+                )
+                for d in cob_dets
+            ]
+            mean_c = round(sum(f.confidence for f in vis_fruits) / len(vis_fruits), 4) if vis_fruits else 0.0
+            fruit_res = FruitCountResult(
+                status="success" if m31_ok else str(m3_1_data.get("status", "unavailable")),
+                total_unique_count=int(m3_1_data.get("cob_count") or 0),
+                visible_fruits=vis_fruits,
+                mean_confidence=mean_c,
+                uncertainty_flag=not m31_ok,
+                uncertainty_reason=m3_1_data.get("suitability_reason") or m3_1_data.get("suitability_warning"),
+                is_video=False,
+                total_frames_analyzed=1,
+            )
+    elif needs_fruit:
+        fruit_res = FruitCountResult(
+            status="foundation_ready",
+            total_unique_count=0,
+            visible_fruits=[],
+            mean_confidence=0.0,
+            uncertainty_flag=True,
+            uncertainty_reason="Non-corn generic fruit detector weights pending; corn ear counting & video tracking active via Model 3.",
+            is_video=is_video,
+            total_frames_analyzed=frames_analyzed if is_video else 1,
+        )
+        if is_video:
+            from corn_phenotyping.phenotyping.tracking import MultiFrameTracker
+            tracker = MultiFrameTracker()
+            tracking_sum = tracker.get_tracking_summary()
+    else:
+        fruit_res = FruitCountResult(
+            status="not_requested",
+            total_unique_count=0,
+            uncertainty_flag=False,
+            is_video=is_video,
+        )
+
+    # 6. Phenotyping: Corn Kernel-Fill Assessment
+    kernel_res = None
+    if needs_kernel or (m3_data is not None and needs_m3):
+        cob_fill = (m3_data or {}).get("visible_cob_surface_fill") or {}
+        if cob_fill.get("assessable"):
+            kernel_res = KernelFillAssessment(
+                status=cob_fill.get("status", "approximate_visible_cob_surface"),
+                kernel_fill_percentage=cob_fill.get("filled_pct"),
+                severity_grade=cob_fill.get("severity_grade"),
+                is_immature_ear=False,
+                recommendation=cob_fill.get("recommendation"),
+            )
+        else:
+            kernel_res = KernelFillAssessment(
+                status=(m3_data or {}).get("per_ear_seed_fill_status", "per_ear_fill_not_assessable"),
+                kernel_fill_percentage=None,
+                severity_grade=None,
+                is_immature_ear=False,
+                recommendation=cob_fill.get("reason") or "Per-ear kernel-fill % is not supported without paired ear-boundary and seed-region supervision.",
+            )
+    else:
+        kernel_res = KernelFillAssessment(status="not_requested")
+
+    # Suppress low-confidence non-corn leaf predictions (e.g. Carrot 0.489 on peeled cob) when Cob-Fill v2 succeeded
+    if cob_fill_data and cob_fill_data.get("assessable") and crop_res is not None:
+        _c_name = str(crop_res.get("crop") or "").lower()
+        try:
+            _c_conf = float(crop_res.get("confidence") or 0.0)
+        except (TypeError, ValueError):
+            _c_conf = 0.0
+        if _c_name and "corn" not in _c_name and "maize" not in _c_name and _c_conf < 0.80:
+            crop_res = None
+            disease_res = None
+
+    # 7. Agronomic Recommendations / RAG
+    recs: list[str] = []
+    if needs_rag and disease_res and not disease_res.get("is_healthy"):
+        detected_crop = (crop_res or {}).get("crop")
+        detected_dis = disease_res.get("disease")
+        if detected_crop and detected_dis:
+            treatment_info = get_disease_treatment(detected_crop, detected_dis)
+            if treatment_info and treatment_info.get("treatment"):
+                recs.append(treatment_info["treatment"])
+
+    if m3_1_data is not None:
+        m31_msg = build_cob_count_response_text(query=instruction, cob_result=m3_1_data, is_video=is_video)
+        if m31_msg:
+            recs.append(m31_msg)
+
+    if m3_data is not None:
+        m3_msg = build_model3_response_text(query=instruction, model3=m3_data, is_video=is_video)
+        if m3_msg:
+            recs.append(m3_msg)
+
+    if cob_fill_data is not None:
+        cf_msg = format_cob_fill_summary_text(cob_fill_data, query=instruction)
+        if cf_msg:
+            recs.append(cf_msg)
+
+    latencies["total_pipeline_ms"] = round((time.perf_counter() - t_start) * 1000, 2)
+
+    unified_output = UnifiedMultimodalAnalysisResult(
+        media_type="video" if is_video else "image",
+        instruction_text=instruction or None,
+        audio_transcription=audio_text,
+        requested_capabilities=requested_caps,
+        crop_identification=crop_res,
+        disease_identification=disease_res,
+        fruit_count=fruit_res,
+        tracking_summary=tracking_sum,
+        kernel_fill=kernel_res,
+        recommendations=recs,
+        latency_ms=latencies,
+        timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    )
+
+    resp_dict = unified_output.model_dump()
+    if m3_data is not None:
+        resp_dict["model3"] = m3_data
+    if m3_1_data is not None:
+        resp_dict["model3_1"] = m3_1_data
+    if cob_fill_data is not None:
+        resp_dict["cob_fill_analysis"] = cob_fill_data
+    return JSONResponse(content=resp_dict)
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,114 @@
+{
+  "conf_thresh": 0.32,
+  "nms_iou": 0.45,
+  "images": 50,
+  "total_gt_boxes": 1033,
+  "tp": 640,
+  "fp": 192,
+  "fn": 393,
+  "precision": 0.7692,
+  "recall": 0.6196,
+  "f1": 0.6863,
+  "mAP50": 0.7054,
+  "mAP50_95": 0.4889,
+  "exact_count_acc": 0.18,
+  "off_by_1_acc": 0.4,
+  "count_mae": 6.26,
+  "neg_fp_rate": 0.0,
+  "per_class": {
+    "corn_cob": {
+      "gt_boxes": 38,
+      "tp": 28,
+      "fp": 3,
+      "fn": 10,
+      "precision": 0.9032,
+      "recall": 0.7368,
+      "f1": 0.8116,
+      "AP50": 0.7987,
+      "AP50_95": 0.5122
+    },
+    "tomato": {
+      "gt_boxes": 333,
+      "tp": 243,
+      "fp": 53,
+      "fn": 90,
+      "precision": 0.8209,
+      "recall": 0.7297,
+      "f1": 0.7727,
+      "AP50": 0.7644,
+      "AP50_95": 0.5728
+    },
+    "apple": {
+      "gt_boxes": 662,
+      "tp": 369,
+      "fp": 136,
+      "fn": 293,
+      "precision": 0.7307,
+      "recall": 0.5574,
+      "f1": 0.6324,
+      "AP50": 0.5533,
+      "AP50_95": 0.3818
+    }
+  },
+  "by_bucket": {
+    "1_obj": {
+      "images": 1,
+      "exact_count_acc": 1.0,
+      "mae": 0.0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "2_obj": {
+      "images": 2,
+      "exact_count_acc": 0.5,
+      "mae": 0.5,
+      "tp": 3,
+      "fp": 0,
+      "fn": 1
+    },
+    "3_obj": {
+      "images": 2,
+      "exact_count_acc": 0.0,
+      "mae": 5.0,
+      "tp": 6,
+      "fp": 10,
+      "fn": 0
+    },
+    "4_obj": {
+      "images": 3,
+      "exact_count_acc": 0.3333,
+      "mae": 2.6667,
+      "tp": 10,
+      "fp": 8,
+      "fn": 2
+    },
+    "5plus_obj": {
+      "images": 42,
+      "exact_count_acc": 0.1429,
+      "mae": 7.0,
+      "tp": 620,
+      "fp": 174,
+      "fn": 390
+    }
+  },
+  "by_domain": {
+    "raw_apple": {
+      "images": 22,
+      "exact_count_acc": 0.0455,
+      "mae": 10.1818
+    },
+    "raw_corn": {
+      "images": 6,
+      "exact_count_acc": 0.1667,
+      "mae": 1.1667
+    },
+    "raw_tomato": {
+      "images": 22,
+      "exact_count_acc": 0.3182,
+      "mae": 3.7273
+    }
+  },
+  "mean_latency_ms": 26.68,
+  "peak_inference_vram_mb": 262.68
+}

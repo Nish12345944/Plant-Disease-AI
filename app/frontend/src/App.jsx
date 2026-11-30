@@ -296,8 +296,12 @@ export default function App() {
         response_mode: response.router?.response_mode || response.debug?.response_mode || 'media_default_analysis',
         visible_cards: response.router?.visible_cards || response.debug?.visible_cards,
         routing_metadata: response.router?.routing_metadata || {},
+        selected_models: response.router?.selected_models || response.debug?.selected_models || [],
         model1: response.model1,
         model2: response.model2 || response.video_inference?.model2 || response.model1?.model2,
+        model3: response.model3,
+        model3_1: response.model3_1,
+        cob_fill_analysis: response.cob_fill_analysis,
         video_inference: response.video_inference,
       };
       setTelemetryData(debugState);
@@ -313,10 +317,14 @@ export default function App() {
           model1: response.model1,
           video_inference: response.video_inference,
           model2: response.model2 || response.video_inference?.model2 || response.model1?.model2,
+          model3: response.model3,
+          model3_1: response.model3_1,
+          cob_fill_analysis: response.cob_fill_analysis,
+          selected_models: response.router?.selected_models || response.debug?.selected_models || [],
           knowledge: response.knowledge,
           knowledge_sources: response.knowledge_sources,
-          annotated_preview_url: response.annotated_preview_url || response.model2?.annotated_preview_url || response.model1?.annotated_preview_url,
-          original_image_url: null, // OBJECTIVE A: Do not duplicate uploaded media in assistant response
+          annotated_preview_url: response.annotated_preview_url || response.cob_fill_analysis?.annotated_preview_url || response.model3_1?.annotated_preview_url || response.model3?.annotated_preview_url || response.model2?.annotated_preview_url || response.model1?.annotated_preview_url,
+          original_image_url: response.original_image_url || response.cob_fill_analysis?.original_preview_url || response.model3_1?.original_preview_url || response.model3?.original_preview_url || null,
           treatment: response.treatment,
           router: response.router,
           response_mode: response.router?.response_mode || response.debug?.response_mode,
@@ -368,6 +376,9 @@ export default function App() {
         ...data.telemetry,
         model1: data.model1,
         model2: data.model2,
+        model3: data.model3,
+        model3_1: data.model3_1,
+        cob_fill_analysis: data.cob_fill_analysis,
         video_inference: data.video_inference,
       });
     }

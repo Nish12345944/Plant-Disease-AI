@@ -1,0 +1,28 @@
+{
+  "task": "binary_semantic_segmentation",
+  "organ": "tassel",
+  "phenotypic_stage": "VT_flowering",
+  "classes": {
+    "0": {
+      "name": "background",
+      "description": "Soil, background foliage, sky, or phenotyping bench",
+      "pixel_value": 0
+    },
+    "1": {
+      "name": "tassel",
+      "description": "Corn tassel central spike and lateral branching branches",
+      "pixel_value": 255
+    }
+  },
+  "supported_metrics": [
+    "dice_coefficient",
+    "intersection_over_union",
+    "precision",
+    "recall",
+    "tassel_foliage_area_percentage"
+  ],
+  "explicit_limitations": [
+    "Binary mask does not provide verified individual tassel counts without instance-level point supervision",
+    "Segmentation represents foliage canopy area, not reproductive pollen viability"
+  ]
+}

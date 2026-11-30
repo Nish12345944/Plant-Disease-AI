@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Check, Code, Cpu, Compass, BookOpen, Layers } from 'lucide-react';
+import { X, Check, Code, Cpu, Compass, BookOpen, Layers, Sparkles } from 'lucide-react';
 
 function formatCropDisplay(raw) {
   if (!raw) return 'Unknown';
@@ -157,6 +157,26 @@ export default function DeveloperPanel({ isOpen, onClose, telemetryData }) {
 
                 <div className="debug-flag-row">
                   <div className="flag-info">
+                    <Sparkles size={15} />
+                    <span>Needs Model 3 (Corn Phenotyping)</span>
+                  </div>
+                  <span className={`flag-status ${meta.needs_model3 ? 'yes' : 'no'}`}>
+                    {meta.needs_model3 ? 'YES' : 'NO'}
+                  </span>
+                </div>
+
+                <div className="debug-flag-row">
+                  <div className="flag-info">
+                    <Sparkles size={15} />
+                    <span>Needs Model 3.1 (Corn Cob Counting)</span>
+                  </div>
+                  <span className={`flag-status ${meta.needs_model3_1 ? 'yes' : 'no'}`}>
+                    {meta.needs_model3_1 ? 'YES' : 'NO'}
+                  </span>
+                </div>
+
+                <div className="debug-flag-row">
+                  <div className="flag-info">
                     <BookOpen size={15} />
                     <span>Needs RAG (Treatment / Info)</span>
                   </div>
@@ -167,8 +187,8 @@ export default function DeveloperPanel({ isOpen, onClose, telemetryData }) {
               </div>
             </div>
 
-            {/* Model 1 & 2 Raw Diagnostics */}
-            {(data.model1 || data.model2 || data.video_inference) && (
+            {/* Model 1, 2, 3 & 3.1 Raw Diagnostics */}
+            {(data.model1 || data.model2 || data.model3 || data.model3_1 || data.video_inference) && (
               <div className="debug-section">
                 <h4>Model Raw Diagnostics</h4>
                 {data.model1 && (
@@ -176,6 +196,22 @@ export default function DeveloperPanel({ isOpen, onClose, telemetryData }) {
                     <span className="debug-label">Model 1 Plant Identification</span>
                     <span className="debug-value text-emerald">
                       {formatCropDisplay(data.model1.predicted_crop || data.model1.predicted_label)} ({typeof data.model1.confidence === 'number' ? (data.model1.confidence * 100).toFixed(1) : 0}%)
+                    </span>
+                  </div>
+                )}
+                {data.model3_1 && (
+                  <div className="debug-item mt-2">
+                    <span className="debug-label">Model 3.1 Corn Cob Counting</span>
+                    <span className="debug-value text-emerald">
+                      Status: {data.model3_1.status} | {typeof data.model3_1.unique_cob_count === 'number' ? `Unique Tracked Cobs: ${data.model3_1.unique_cob_count}` : `Cobs: ${data.model3_1.cob_count ?? 0}`}
+                    </span>
+                  </div>
+                )}
+                {data.model3 && (
+                  <div className="debug-item mt-2">
+                    <span className="debug-label">Model 3 Corn Phenotyping</span>
+                    <span className="debug-value text-accent">
+                      Status: {data.model3.status} | {typeof data.model3.unique_ear_count === 'number' ? `Unique Tracked Ears: ${data.model3.unique_ear_count}` : `Ears: ${data.model3.ear_count ?? 0}`}
                     </span>
                   </div>
                 )}
@@ -207,7 +243,7 @@ export default function DeveloperPanel({ isOpen, onClose, telemetryData }) {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '4px' }}>
                           {data.model2.detections.slice(0, 10).map((det, i) => (
                             <div key={i} style={{ background: '#0b1220', padding: '3px 6px', borderRadius: '3px' }}>
-                              #{i+1} {typeof (det.disease_label || det.disease) === 'string' ? (det.disease_label || det.disease) : (det.disease_label?.name || det.disease?.name || 'Disease')} ({det.percentage || `${((det.confidence || 0)*100).toFixed(1)}%`}) {det.bbox && `[${det.bbox.map(v => typeof v === 'number' ? v.toFixed(0) : v).join(', ')}]`}
+                              #{i + 1} {typeof (det.disease_label || det.disease) === 'string' ? (det.disease_label || det.disease) : (det.disease_label?.name || det.disease?.name || 'Disease')} ({det.percentage || `${((det.confidence || 0) * 100).toFixed(1)}%`}) {det.bbox && `[${det.bbox.map(v => typeof v === 'number' ? v.toFixed(0) : v).join(', ')}]`}
                             </div>
                           ))}
                           {data.model2.detections.length > 10 && (

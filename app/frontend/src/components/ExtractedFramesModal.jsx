@@ -22,7 +22,149 @@ export default function ExtractedFramesModal({ isOpen, onClose, videoData }) {
 
   if (!isOpen || !videoData) return null;
 
+  const isModel3Video = Boolean(videoData.is_model3_video);
+  const isModel3_1Video = Boolean(videoData.is_model3_1_video);
   const frames = videoData.frame_results || videoData.frame_records || [];
+
+  if (isModel3_1Video) {
+    return (
+      <div className="modal-overlay animate-fade-in" onClick={onClose}>
+        <div className="modal-content frames-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-header">
+            <div className="modal-title">
+              <Crosshair size={20} color="#22c55e" />
+              <div>
+                <h3>Model 3.1 Multi-Crop Video Tracking Frames</h3>
+                <p className="modal-subtitle">
+                  Unique Confirmed Detections: {videoData.unique_total_count ?? videoData.unique_cob_count ?? 0}
+                  {videoData.unique_counts_by_class ? ` (Corn: ${videoData.unique_counts_by_class.corn_cob ?? 0}, Tomatoes: ${videoData.unique_counts_by_class.tomato ?? 0}, Apples: ${videoData.unique_counts_by_class.apple ?? 0})` : ''} • Sampled Frames: {frames.length} • Sample FPS: {videoData.sample_fps ?? 4.0}
+                </p>
+              </div>
+            </div>
+            <div className="modal-header-actions">
+              <button className="btn-icon" onClick={onClose} title="Close Frames View">
+                <X size={18} />
+              </button>
+            </div>
+          </div>
+
+          <div className="frames-grid-scroll">
+            <div className="frames-grid">
+              {frames.map((frame, idx) => (
+                <div key={idx} className={`frame-card ${frame.cob_count > 0 ? 'valid' : ''}`}>
+                  <div className="frame-img-container">
+                    {frame.annotated_image_url ? (
+                      <img src={frame.annotated_image_url} alt={`Tracked Cob Frame ${frame.frame_idx}`} loading="lazy" />
+                    ) : (
+                      <div className="frame-placeholder">No Preview</div>
+                    )}
+                    <div className="frame-idx-badge">
+                      #{frame.frame_idx ?? idx + 1} • {(frame.timestamp_sec ?? 0).toFixed(2)}s
+                    </div>
+                  </div>
+                  <div className="frame-info">
+                    <div className="frame-prediction-row">
+                      <span className="frame-plant-name">Objects Tracked: {frame.cob_count ?? 0}</span>
+                      {Array.isArray(frame.tracked_cobs) && frame.tracked_cobs.length > 0 && (
+                        <span className="frame-conf-pill high">
+                          {frame.tracked_cobs.map(c => c.label || `#${c.track_id}`).join(', ')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="frame-filter-reason" style={{ color: 'var(--text-secondary)' }}>
+                      Cumulative unique: {frame.cumulative_unique_cobs ?? 0}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="modal-footer">
+            <div className="modal-summary-text">
+              Persistent tracking deduplicates cobs across frames at ~{videoData.sample_fps ?? 3.0} fps so camera pans do not double-count.
+            </div>
+            <button className="btn-secondary" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isModel3Video) {
+    return (
+      <div className="modal-overlay animate-fade-in" onClick={onClose}>
+        <div className="modal-content frames-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-header">
+            <div className="modal-title">
+              <Crosshair size={20} color="#22c55e" />
+              <div>
+                <h3>Model 3 Corn Video Tracking Frames</h3>
+                <p className="modal-subtitle">
+                  Confirmed Unique Ears: {videoData.unique_ear_count ?? 0} • Sampled Frames: {frames.length} • Sample FPS: {videoData.sample_fps ?? 2.0}
+                </p>
+              </div>
+            </div>
+            <div className="modal-header-actions">
+              <button className="btn-icon" onClick={onClose} title="Close Frames View">
+                <X size={18} />
+              </button>
+            </div>
+          </div>
+
+          <div className="frames-grid-scroll">
+            <div className="frames-grid">
+              {frames.map((frame, idx) => (
+                <div key={idx} className={`frame-card ${frame.ear_count > 0 ? 'valid' : ''}`}>
+                  <div className="frame-img-container">
+                    {frame.annotated_image_url ? (
+                      <img src={frame.annotated_image_url} alt={`Tracked Frame ${frame.frame_idx}`} loading="lazy" />
+                    ) : (
+                      <div className="frame-placeholder">No Preview</div>
+                    )}
+                    <div className="frame-idx-badge">
+                      #{frame.frame_idx ?? idx + 1} • {(frame.timestamp_sec ?? 0).toFixed(2)}s
+                    </div>
+                  </div>
+                  <div className="frame-info">
+                    <div className="frame-prediction-row">
+                      <span className="frame-plant-name">Ears Tracked: {frame.ear_count ?? 0}</span>
+                      {Array.isArray(frame.tracked_ears) && frame.tracked_ears.length > 0 && (
+                        <span className="frame-conf-pill high">
+                          IDs: {frame.tracked_ears.map(e => `#${e.track_id}`).join(', ')}
+                        </span>
+                      )}
+                    </div>
+                    {Array.isArray(frame.detected_parts) && frame.detected_parts.length > 0 && (
+                      <div className="frame-filter-reason" style={{ color: 'var(--text-secondary)' }}>
+                        Parts: {frame.detected_parts.join(', ')}
+                      </div>
+                    )}
+                    {(frame.disease_area_ratio > 0 || frame.damaged_area_ratio > 0) && (
+                      <div className="frame-filter-reason">
+                        Disease: {(frame.disease_area_ratio * 100).toFixed(1)}% | Damage (ltd): {(frame.damaged_area_ratio * 100).toFixed(1)}%
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="modal-footer">
+            <div className="modal-summary-text">
+              Sampling caveat: Tracking ran on {frames.length} sampled frames (~{videoData.sample_fps ?? 2.0} fps); rapid panning or occlusion between sampled frames may affect track ID continuity.
+            </div>
+            <button className="btn-secondary" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   const validFrames = frames.filter(f => f.quality_status === 'valid' || f.status === 'valid' || f.quality_status === 'valid_plant_roi' || f.status === 'valid_plant_roi').length;
   const diseaseFrames = frames.filter(f => (f.disease_detections && f.disease_detections.length > 0) || f.disease_status === 'diseased').length;
   const m2Summary = videoData.model2 || {};

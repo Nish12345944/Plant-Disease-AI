@@ -1,0 +1,1115 @@
+{
+  "best_config": {
+    "conf_thresh": 0.32,
+    "nms_iou": 0.35,
+    "images": 82,
+    "total_gt_boxes": 116,
+    "tp": 58,
+    "fp": 35,
+    "fn": 58,
+    "precision": 0.6237,
+    "recall": 0.5,
+    "f1": 0.555,
+    "mAP50": 0.4329,
+    "mAP50_95": 0.1603,
+    "exact_count_acc": 0.7927,
+    "off_by_1_acc": 0.9024,
+    "count_mae": 0.4024,
+    "neg_fp_rate": 0.1071,
+    "by_bucket": {
+      "0_neg": {
+        "images": 28,
+        "exact_count_acc": 0.8929,
+        "mae": 0.1071,
+        "tp": 0,
+        "fp": 3,
+        "fn": 0
+      },
+      "1_cob": {
+        "images": 30,
+        "exact_count_acc": 0.9333,
+        "mae": 0.1,
+        "tp": 24,
+        "fp": 7,
+        "fn": 6
+      },
+      "2_cob": {
+        "images": 9,
+        "exact_count_acc": 0.5556,
+        "mae": 0.4444,
+        "tp": 8,
+        "fp": 6,
+        "fn": 10
+      },
+      "3_cob": {
+        "images": 4,
+        "exact_count_acc": 0.25,
+        "mae": 1.5,
+        "tp": 4,
+        "fp": 2,
+        "fn": 8
+      },
+      "4_cob": {
+        "images": 6,
+        "exact_count_acc": 0.6667,
+        "mae": 0.6667,
+        "tp": 9,
+        "fp": 11,
+        "fn": 15
+      },
+      "5plus_cob": {
+        "images": 5,
+        "exact_count_acc": 0.4,
+        "mae": 2.6,
+        "tp": 13,
+        "fp": 6,
+        "fn": 19
+      }
+    },
+    "by_domain": {
+      "field": {
+        "images": 33,
+        "exact_count_acc": 0.6364,
+        "mae": 0.7879
+      },
+      "harvested_multi": {
+        "images": 11,
+        "exact_count_acc": 0.7273,
+        "mae": 0.4545
+      },
+      "harvested_single": {
+        "images": 24,
+        "exact_count_acc": 1.0,
+        "mae": 0.0
+      },
+      "negative_leaf": {
+        "images": 3,
+        "exact_count_acc": 1.0,
+        "mae": 0.0
+      },
+      "negative_produce": {
+        "images": 9,
+        "exact_count_acc": 0.8889,
+        "mae": 0.1111
+      },
+      "negative_scene": {
+        "images": 2,
+        "exact_count_acc": 0.5,
+        "mae": 0.5
+      }
+    },
+    "tuning_objective": 0.5861
+  },
+  "top10": [
+    {
+      "conf_thresh": 0.32,
+      "nms_iou": 0.35,
+      "images": 82,
+      "total_gt_boxes": 116,
+      "tp": 58,
+      "fp": 35,
+      "fn": 58,
+      "precision": 0.6237,
+      "recall": 0.5,
+      "f1": 0.555,
+      "mAP50": 0.4329,
+      "mAP50_95": 0.1603,
+      "exact_count_acc": 0.7927,
+      "off_by_1_acc": 0.9024,
+      "count_mae": 0.4024,
+      "neg_fp_rate": 0.1071,
+      "by_bucket": {
+        "0_neg": {
+          "images": 28,
+          "exact_count_acc": 0.8929,
+          "mae": 0.1071,
+          "tp": 0,
+          "fp": 3,
+          "fn": 0
+        },
+        "1_cob": {
+          "images": 30,
+          "exact_count_acc": 0.9333,
+          "mae": 0.1,
+          "tp": 24,
+          "fp": 7,
+          "fn": 6
+        },
+        "2_cob": {
+          "images": 9,
+          "exact_count_acc": 0.5556,
+          "mae": 0.4444,
+          "tp": 8,
+          "fp": 6,
+          "fn": 10
+        },
+        "3_cob": {
+          "images": 4,
+          "exact_count_acc": 0.25,
+          "mae": 1.5,
+          "tp": 4,
+          "fp": 2,
+          "fn": 8
+        },
+        "4_cob": {
+          "images": 6,
+          "exact_count_acc": 0.6667,
+          "mae": 0.6667,
+          "tp": 9,
+          "fp": 11,
+          "fn": 15
+        },
+        "5plus_cob": {
+          "images": 5,
+          "exact_count_acc": 0.4,
+          "mae": 2.6,
+          "tp": 13,
+          "fp": 6,
+          "fn": 19
+        }
+      },
+      "by_domain": {
+        "field": {
+          "images": 33,
+          "exact_count_acc": 0.6364,
+          "mae": 0.7879
+        },
+        "harvested_multi": {
+          "images": 11,
+          "exact_count_acc": 0.7273,
+          "mae": 0.4545
+        },
+        "harvested_single": {
+          "images": 24,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_leaf": {
+          "images": 3,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_produce": {
+          "images": 9,
+          "exact_count_acc": 0.8889,
+          "mae": 0.1111
+        },
+        "negative_scene": {
+          "images": 2,
+          "exact_count_acc": 0.5,
+          "mae": 0.5
+        }
+      },
+      "tuning_objective": 0.5861
+    },
+    {
+      "conf_thresh": 0.32,
+      "nms_iou": 0.6,
+      "images": 82,
+      "total_gt_boxes": 116,
+      "tp": 59,
+      "fp": 38,
+      "fn": 57,
+      "precision": 0.6082,
+      "recall": 0.5086,
+      "f1": 0.554,
+      "mAP50": 0.4448,
+      "mAP50_95": 0.165,
+      "exact_count_acc": 0.7805,
+      "off_by_1_acc": 0.9024,
+      "count_mae": 0.4024,
+      "neg_fp_rate": 0.1071,
+      "by_bucket": {
+        "0_neg": {
+          "images": 28,
+          "exact_count_acc": 0.8929,
+          "mae": 0.1429,
+          "tp": 0,
+          "fp": 4,
+          "fn": 0
+        },
+        "1_cob": {
+          "images": 30,
+          "exact_count_acc": 0.9333,
+          "mae": 0.1,
+          "tp": 24,
+          "fp": 7,
+          "fn": 6
+        },
+        "2_cob": {
+          "images": 9,
+          "exact_count_acc": 0.5556,
+          "mae": 0.4444,
+          "tp": 8,
+          "fp": 6,
+          "fn": 10
+        },
+        "3_cob": {
+          "images": 4,
+          "exact_count_acc": 0.0,
+          "mae": 1.75,
+          "tp": 5,
+          "fp": 2,
+          "fn": 7
+        },
+        "4_cob": {
+          "images": 6,
+          "exact_count_acc": 0.6667,
+          "mae": 0.5,
+          "tp": 9,
+          "fp": 12,
+          "fn": 15
+        },
+        "5plus_cob": {
+          "images": 5,
+          "exact_count_acc": 0.4,
+          "mae": 2.4,
+          "tp": 13,
+          "fp": 7,
+          "fn": 19
+        }
+      },
+      "by_domain": {
+        "field": {
+          "images": 33,
+          "exact_count_acc": 0.6364,
+          "mae": 0.7576
+        },
+        "harvested_multi": {
+          "images": 11,
+          "exact_count_acc": 0.6364,
+          "mae": 0.4545
+        },
+        "harvested_single": {
+          "images": 24,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_leaf": {
+          "images": 3,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_produce": {
+          "images": 9,
+          "exact_count_acc": 0.8889,
+          "mae": 0.2222
+        },
+        "negative_scene": {
+          "images": 2,
+          "exact_count_acc": 0.5,
+          "mae": 0.5
+        }
+      },
+      "tuning_objective": 0.5803
+    },
+    {
+      "conf_thresh": 0.32,
+      "nms_iou": 0.4,
+      "images": 82,
+      "total_gt_boxes": 116,
+      "tp": 59,
+      "fp": 36,
+      "fn": 57,
+      "precision": 0.6211,
+      "recall": 0.5086,
+      "f1": 0.5592,
+      "mAP50": 0.4416,
+      "mAP50_95": 0.1646,
+      "exact_count_acc": 0.7805,
+      "off_by_1_acc": 0.8902,
+      "count_mae": 0.4268,
+      "neg_fp_rate": 0.1071,
+      "by_bucket": {
+        "0_neg": {
+          "images": 28,
+          "exact_count_acc": 0.8929,
+          "mae": 0.1429,
+          "tp": 0,
+          "fp": 4,
+          "fn": 0
+        },
+        "1_cob": {
+          "images": 30,
+          "exact_count_acc": 0.9333,
+          "mae": 0.1,
+          "tp": 24,
+          "fp": 7,
+          "fn": 6
+        },
+        "2_cob": {
+          "images": 9,
+          "exact_count_acc": 0.5556,
+          "mae": 0.4444,
+          "tp": 8,
+          "fp": 6,
+          "fn": 10
+        },
+        "3_cob": {
+          "images": 4,
+          "exact_count_acc": 0.0,
+          "mae": 1.75,
+          "tp": 5,
+          "fp": 2,
+          "fn": 7
+        },
+        "4_cob": {
+          "images": 6,
+          "exact_count_acc": 0.6667,
+          "mae": 0.6667,
+          "tp": 9,
+          "fp": 11,
+          "fn": 15
+        },
+        "5plus_cob": {
+          "images": 5,
+          "exact_count_acc": 0.4,
+          "mae": 2.6,
+          "tp": 13,
+          "fp": 6,
+          "fn": 19
+        }
+      },
+      "by_domain": {
+        "field": {
+          "images": 33,
+          "exact_count_acc": 0.6364,
+          "mae": 0.7879
+        },
+        "harvested_multi": {
+          "images": 11,
+          "exact_count_acc": 0.6364,
+          "mae": 0.5455
+        },
+        "harvested_single": {
+          "images": 24,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_leaf": {
+          "images": 3,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_produce": {
+          "images": 9,
+          "exact_count_acc": 0.8889,
+          "mae": 0.2222
+        },
+        "negative_scene": {
+          "images": 2,
+          "exact_count_acc": 0.5,
+          "mae": 0.5
+        }
+      },
+      "tuning_objective": 0.5782
+    },
+    {
+      "conf_thresh": 0.32,
+      "nms_iou": 0.45,
+      "images": 82,
+      "total_gt_boxes": 116,
+      "tp": 59,
+      "fp": 36,
+      "fn": 57,
+      "precision": 0.6211,
+      "recall": 0.5086,
+      "f1": 0.5592,
+      "mAP50": 0.4459,
+      "mAP50_95": 0.1654,
+      "exact_count_acc": 0.7805,
+      "off_by_1_acc": 0.8902,
+      "count_mae": 0.4268,
+      "neg_fp_rate": 0.1071,
+      "by_bucket": {
+        "0_neg": {
+          "images": 28,
+          "exact_count_acc": 0.8929,
+          "mae": 0.1429,
+          "tp": 0,
+          "fp": 4,
+          "fn": 0
+        },
+        "1_cob": {
+          "images": 30,
+          "exact_count_acc": 0.9333,
+          "mae": 0.1,
+          "tp": 24,
+          "fp": 7,
+          "fn": 6
+        },
+        "2_cob": {
+          "images": 9,
+          "exact_count_acc": 0.5556,
+          "mae": 0.4444,
+          "tp": 8,
+          "fp": 6,
+          "fn": 10
+        },
+        "3_cob": {
+          "images": 4,
+          "exact_count_acc": 0.0,
+          "mae": 1.75,
+          "tp": 5,
+          "fp": 2,
+          "fn": 7
+        },
+        "4_cob": {
+          "images": 6,
+          "exact_count_acc": 0.6667,
+          "mae": 0.6667,
+          "tp": 9,
+          "fp": 11,
+          "fn": 15
+        },
+        "5plus_cob": {
+          "images": 5,
+          "exact_count_acc": 0.4,
+          "mae": 2.6,
+          "tp": 13,
+          "fp": 6,
+          "fn": 19
+        }
+      },
+      "by_domain": {
+        "field": {
+          "images": 33,
+          "exact_count_acc": 0.6364,
+          "mae": 0.7879
+        },
+        "harvested_multi": {
+          "images": 11,
+          "exact_count_acc": 0.6364,
+          "mae": 0.5455
+        },
+        "harvested_single": {
+          "images": 24,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_leaf": {
+          "images": 3,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_produce": {
+          "images": 9,
+          "exact_count_acc": 0.8889,
+          "mae": 0.2222
+        },
+        "negative_scene": {
+          "images": 2,
+          "exact_count_acc": 0.5,
+          "mae": 0.5
+        }
+      },
+      "tuning_objective": 0.5782
+    },
+    {
+      "conf_thresh": 0.32,
+      "nms_iou": 0.5,
+      "images": 82,
+      "total_gt_boxes": 116,
+      "tp": 59,
+      "fp": 36,
+      "fn": 57,
+      "precision": 0.6211,
+      "recall": 0.5086,
+      "f1": 0.5592,
+      "mAP50": 0.4458,
+      "mAP50_95": 0.1654,
+      "exact_count_acc": 0.7805,
+      "off_by_1_acc": 0.8902,
+      "count_mae": 0.4268,
+      "neg_fp_rate": 0.1071,
+      "by_bucket": {
+        "0_neg": {
+          "images": 28,
+          "exact_count_acc": 0.8929,
+          "mae": 0.1429,
+          "tp": 0,
+          "fp": 4,
+          "fn": 0
+        },
+        "1_cob": {
+          "images": 30,
+          "exact_count_acc": 0.9333,
+          "mae": 0.1,
+          "tp": 24,
+          "fp": 7,
+          "fn": 6
+        },
+        "2_cob": {
+          "images": 9,
+          "exact_count_acc": 0.5556,
+          "mae": 0.4444,
+          "tp": 8,
+          "fp": 6,
+          "fn": 10
+        },
+        "3_cob": {
+          "images": 4,
+          "exact_count_acc": 0.0,
+          "mae": 1.75,
+          "tp": 5,
+          "fp": 2,
+          "fn": 7
+        },
+        "4_cob": {
+          "images": 6,
+          "exact_count_acc": 0.6667,
+          "mae": 0.6667,
+          "tp": 9,
+          "fp": 11,
+          "fn": 15
+        },
+        "5plus_cob": {
+          "images": 5,
+          "exact_count_acc": 0.4,
+          "mae": 2.6,
+          "tp": 13,
+          "fp": 6,
+          "fn": 19
+        }
+      },
+      "by_domain": {
+        "field": {
+          "images": 33,
+          "exact_count_acc": 0.6364,
+          "mae": 0.7879
+        },
+        "harvested_multi": {
+          "images": 11,
+          "exact_count_acc": 0.6364,
+          "mae": 0.5455
+        },
+        "harvested_single": {
+          "images": 24,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_leaf": {
+          "images": 3,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_produce": {
+          "images": 9,
+          "exact_count_acc": 0.8889,
+          "mae": 0.2222
+        },
+        "negative_scene": {
+          "images": 2,
+          "exact_count_acc": 0.5,
+          "mae": 0.5
+        }
+      },
+      "tuning_objective": 0.5782
+    },
+    {
+      "conf_thresh": 0.32,
+      "nms_iou": 0.55,
+      "images": 82,
+      "total_gt_boxes": 116,
+      "tp": 59,
+      "fp": 36,
+      "fn": 57,
+      "precision": 0.6211,
+      "recall": 0.5086,
+      "f1": 0.5592,
+      "mAP50": 0.4455,
+      "mAP50_95": 0.166,
+      "exact_count_acc": 0.7805,
+      "off_by_1_acc": 0.8902,
+      "count_mae": 0.4268,
+      "neg_fp_rate": 0.1071,
+      "by_bucket": {
+        "0_neg": {
+          "images": 28,
+          "exact_count_acc": 0.8929,
+          "mae": 0.1429,
+          "tp": 0,
+          "fp": 4,
+          "fn": 0
+        },
+        "1_cob": {
+          "images": 30,
+          "exact_count_acc": 0.9333,
+          "mae": 0.1,
+          "tp": 24,
+          "fp": 7,
+          "fn": 6
+        },
+        "2_cob": {
+          "images": 9,
+          "exact_count_acc": 0.5556,
+          "mae": 0.4444,
+          "tp": 8,
+          "fp": 6,
+          "fn": 10
+        },
+        "3_cob": {
+          "images": 4,
+          "exact_count_acc": 0.0,
+          "mae": 1.75,
+          "tp": 5,
+          "fp": 2,
+          "fn": 7
+        },
+        "4_cob": {
+          "images": 6,
+          "exact_count_acc": 0.6667,
+          "mae": 0.6667,
+          "tp": 9,
+          "fp": 11,
+          "fn": 15
+        },
+        "5plus_cob": {
+          "images": 5,
+          "exact_count_acc": 0.4,
+          "mae": 2.6,
+          "tp": 13,
+          "fp": 6,
+          "fn": 19
+        }
+      },
+      "by_domain": {
+        "field": {
+          "images": 33,
+          "exact_count_acc": 0.6364,
+          "mae": 0.7879
+        },
+        "harvested_multi": {
+          "images": 11,
+          "exact_count_acc": 0.6364,
+          "mae": 0.5455
+        },
+        "harvested_single": {
+          "images": 24,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_leaf": {
+          "images": 3,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_produce": {
+          "images": 9,
+          "exact_count_acc": 0.8889,
+          "mae": 0.2222
+        },
+        "negative_scene": {
+          "images": 2,
+          "exact_count_acc": 0.5,
+          "mae": 0.5
+        }
+      },
+      "tuning_objective": 0.5782
+    },
+    {
+      "conf_thresh": 0.35,
+      "nms_iou": 0.35,
+      "images": 82,
+      "total_gt_boxes": 116,
+      "tp": 55,
+      "fp": 33,
+      "fn": 61,
+      "precision": 0.625,
+      "recall": 0.4741,
+      "f1": 0.5392,
+      "mAP50": 0.4329,
+      "mAP50_95": 0.1603,
+      "exact_count_acc": 0.7683,
+      "off_by_1_acc": 0.9024,
+      "count_mae": 0.439,
+      "neg_fp_rate": 0.0714,
+      "by_bucket": {
+        "0_neg": {
+          "images": 28,
+          "exact_count_acc": 0.9286,
+          "mae": 0.0714,
+          "tp": 0,
+          "fp": 2,
+          "fn": 0
+        },
+        "1_cob": {
+          "images": 30,
+          "exact_count_acc": 0.9,
+          "mae": 0.1333,
+          "tp": 23,
+          "fp": 7,
+          "fn": 7
+        },
+        "2_cob": {
+          "images": 9,
+          "exact_count_acc": 0.5556,
+          "mae": 0.4444,
+          "tp": 8,
+          "fp": 6,
+          "fn": 10
+        },
+        "3_cob": {
+          "images": 4,
+          "exact_count_acc": 0.25,
+          "mae": 1.75,
+          "tp": 3,
+          "fp": 2,
+          "fn": 9
+        },
+        "4_cob": {
+          "images": 6,
+          "exact_count_acc": 0.5,
+          "mae": 0.8333,
+          "tp": 9,
+          "fp": 10,
+          "fn": 15
+        },
+        "5plus_cob": {
+          "images": 5,
+          "exact_count_acc": 0.2,
+          "mae": 2.8,
+          "tp": 12,
+          "fp": 6,
+          "fn": 20
+        }
+      },
+      "by_domain": {
+        "field": {
+          "images": 33,
+          "exact_count_acc": 0.5758,
+          "mae": 0.8485
+        },
+        "harvested_multi": {
+          "images": 11,
+          "exact_count_acc": 0.7273,
+          "mae": 0.5455
+        },
+        "harvested_single": {
+          "images": 24,
+          "exact_count_acc": 0.9583,
+          "mae": 0.0417
+        },
+        "negative_leaf": {
+          "images": 3,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_produce": {
+          "images": 9,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_scene": {
+          "images": 2,
+          "exact_count_acc": 0.5,
+          "mae": 0.5
+        }
+      },
+      "tuning_objective": 0.5738
+    },
+    {
+      "conf_thresh": 0.28,
+      "nms_iou": 0.35,
+      "images": 82,
+      "total_gt_boxes": 116,
+      "tp": 59,
+      "fp": 38,
+      "fn": 57,
+      "precision": 0.6082,
+      "recall": 0.5086,
+      "f1": 0.554,
+      "mAP50": 0.4329,
+      "mAP50_95": 0.1603,
+      "exact_count_acc": 0.7805,
+      "off_by_1_acc": 0.9024,
+      "count_mae": 0.4024,
+      "neg_fp_rate": 0.1429,
+      "by_bucket": {
+        "0_neg": {
+          "images": 28,
+          "exact_count_acc": 0.8571,
+          "mae": 0.1786,
+          "tp": 0,
+          "fp": 5,
+          "fn": 0
+        },
+        "1_cob": {
+          "images": 30,
+          "exact_count_acc": 0.9333,
+          "mae": 0.1,
+          "tp": 24,
+          "fp": 7,
+          "fn": 6
+        },
+        "2_cob": {
+          "images": 9,
+          "exact_count_acc": 0.5556,
+          "mae": 0.4444,
+          "tp": 8,
+          "fp": 6,
+          "fn": 10
+        },
+        "3_cob": {
+          "images": 4,
+          "exact_count_acc": 0.25,
+          "mae": 1.25,
+          "tp": 5,
+          "fp": 2,
+          "fn": 7
+        },
+        "4_cob": {
+          "images": 6,
+          "exact_count_acc": 0.6667,
+          "mae": 0.6667,
+          "tp": 9,
+          "fp": 11,
+          "fn": 15
+        },
+        "5plus_cob": {
+          "images": 5,
+          "exact_count_acc": 0.4,
+          "mae": 2.4,
+          "tp": 13,
+          "fp": 7,
+          "fn": 19
+        }
+      },
+      "by_domain": {
+        "field": {
+          "images": 33,
+          "exact_count_acc": 0.6364,
+          "mae": 0.7879
+        },
+        "harvested_multi": {
+          "images": 11,
+          "exact_count_acc": 0.7273,
+          "mae": 0.3636
+        },
+        "harvested_single": {
+          "images": 24,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_leaf": {
+          "images": 3,
+          "exact_count_acc": 0.6667,
+          "mae": 0.3333
+        },
+        "negative_produce": {
+          "images": 9,
+          "exact_count_acc": 0.8889,
+          "mae": 0.1111
+        },
+        "negative_scene": {
+          "images": 2,
+          "exact_count_acc": 0.5,
+          "mae": 0.5
+        }
+      },
+      "tuning_objective": 0.5713
+    },
+    {
+      "conf_thresh": 0.35,
+      "nms_iou": 0.6,
+      "images": 82,
+      "total_gt_boxes": 116,
+      "tp": 56,
+      "fp": 35,
+      "fn": 60,
+      "precision": 0.6154,
+      "recall": 0.4828,
+      "f1": 0.5411,
+      "mAP50": 0.4448,
+      "mAP50_95": 0.165,
+      "exact_count_acc": 0.7561,
+      "off_by_1_acc": 0.9146,
+      "count_mae": 0.4268,
+      "neg_fp_rate": 0.0714,
+      "by_bucket": {
+        "0_neg": {
+          "images": 28,
+          "exact_count_acc": 0.9286,
+          "mae": 0.0714,
+          "tp": 0,
+          "fp": 2,
+          "fn": 0
+        },
+        "1_cob": {
+          "images": 30,
+          "exact_count_acc": 0.9,
+          "mae": 0.1333,
+          "tp": 23,
+          "fp": 7,
+          "fn": 7
+        },
+        "2_cob": {
+          "images": 9,
+          "exact_count_acc": 0.5556,
+          "mae": 0.4444,
+          "tp": 8,
+          "fp": 6,
+          "fn": 10
+        },
+        "3_cob": {
+          "images": 4,
+          "exact_count_acc": 0.0,
+          "mae": 2.0,
+          "tp": 4,
+          "fp": 2,
+          "fn": 8
+        },
+        "4_cob": {
+          "images": 6,
+          "exact_count_acc": 0.5,
+          "mae": 0.6667,
+          "tp": 9,
+          "fp": 11,
+          "fn": 15
+        },
+        "5plus_cob": {
+          "images": 5,
+          "exact_count_acc": 0.2,
+          "mae": 2.6,
+          "tp": 12,
+          "fp": 7,
+          "fn": 20
+        }
+      },
+      "by_domain": {
+        "field": {
+          "images": 33,
+          "exact_count_acc": 0.5758,
+          "mae": 0.8182
+        },
+        "harvested_multi": {
+          "images": 11,
+          "exact_count_acc": 0.6364,
+          "mae": 0.5455
+        },
+        "harvested_single": {
+          "images": 24,
+          "exact_count_acc": 0.9583,
+          "mae": 0.0417
+        },
+        "negative_leaf": {
+          "images": 3,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_produce": {
+          "images": 9,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_scene": {
+          "images": 2,
+          "exact_count_acc": 0.5,
+          "mae": 0.5
+        }
+      },
+      "tuning_objective": 0.5707
+    },
+    {
+      "conf_thresh": 0.35,
+      "nms_iou": 0.65,
+      "images": 82,
+      "total_gt_boxes": 116,
+      "tp": 56,
+      "fp": 37,
+      "fn": 60,
+      "precision": 0.6022,
+      "recall": 0.4828,
+      "f1": 0.5359,
+      "mAP50": 0.4503,
+      "mAP50_95": 0.1652,
+      "exact_count_acc": 0.7561,
+      "off_by_1_acc": 0.9146,
+      "count_mae": 0.4268,
+      "neg_fp_rate": 0.0714,
+      "by_bucket": {
+        "0_neg": {
+          "images": 28,
+          "exact_count_acc": 0.9286,
+          "mae": 0.0714,
+          "tp": 0,
+          "fp": 2,
+          "fn": 0
+        },
+        "1_cob": {
+          "images": 30,
+          "exact_count_acc": 0.9,
+          "mae": 0.1333,
+          "tp": 23,
+          "fp": 7,
+          "fn": 7
+        },
+        "2_cob": {
+          "images": 9,
+          "exact_count_acc": 0.5556,
+          "mae": 0.4444,
+          "tp": 8,
+          "fp": 6,
+          "fn": 10
+        },
+        "3_cob": {
+          "images": 4,
+          "exact_count_acc": 0.0,
+          "mae": 2.0,
+          "tp": 4,
+          "fp": 2,
+          "fn": 8
+        },
+        "4_cob": {
+          "images": 6,
+          "exact_count_acc": 0.5,
+          "mae": 0.6667,
+          "tp": 9,
+          "fp": 13,
+          "fn": 15
+        },
+        "5plus_cob": {
+          "images": 5,
+          "exact_count_acc": 0.2,
+          "mae": 2.6,
+          "tp": 12,
+          "fp": 7,
+          "fn": 20
+        }
+      },
+      "by_domain": {
+        "field": {
+          "images": 33,
+          "exact_count_acc": 0.6061,
+          "mae": 0.7879
+        },
+        "harvested_multi": {
+          "images": 11,
+          "exact_count_acc": 0.5455,
+          "mae": 0.6364
+        },
+        "harvested_single": {
+          "images": 24,
+          "exact_count_acc": 0.9583,
+          "mae": 0.0417
+        },
+        "negative_leaf": {
+          "images": 3,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_produce": {
+          "images": 9,
+          "exact_count_acc": 1.0,
+          "mae": 0.0
+        },
+        "negative_scene": {
+          "images": 2,
+          "exact_count_acc": 0.5,
+          "mae": 0.5
+        }
+      },
+      "tuning_objective": 0.5691
+    }
+  ]
+}

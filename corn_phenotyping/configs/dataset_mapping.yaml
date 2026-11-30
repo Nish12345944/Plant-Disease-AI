@@ -1,0 +1,324 @@
+# ==============================================================================
+# Corn Plant Phenotyping - Unified Dataset Mapping Configuration
+# File: corn_phenotyping/configs/dataset_mapping.yaml
+# ==============================================================================
+
+version: "1.0.0"
+date_created: "2026-11-19"
+description: >
+  Maps diverse external corn phenotyping and segmentation datasets to our
+  common internal taxonomy without modifying raw source files or directory
+  structures. Ensures strict separation of plant components and explicitly
+  identifies unlabelled or unsupported classes.
+
+# ------------------------------------------------------------------------------
+# Common Internal Target Taxonomy
+# ------------------------------------------------------------------------------
+internal_taxonomy:
+  - whole_plant
+  - leaf
+  - stem
+  - tassel
+  - ear
+  - silk
+  - kernel
+  - disease_lesion
+  - physical_damage
+
+# ------------------------------------------------------------------------------
+# Dataset Source Mappings
+# ------------------------------------------------------------------------------
+datasets:
+
+  # ----------------------------------------------------------------------------
+  # 1. UNL-CPPD (Component Plant Phenotyping Dataset) [ARCHIVED]
+  # ----------------------------------------------------------------------------
+  unl_cppd:
+    dataset_name: "University of Nebraska-Lincoln Component Plant Phenotyping Dataset (UNL-CPPD)"
+    status: "archived"
+    active_training: false
+    archive_note: "Relocated to archive/ per Phase 2B. Retained for historical research/reference only; removed from active training recommendations."
+    modality: "indoor_scanalyzer_rgb_sequences"
+    root_dir: "corn_phenotyping/datasets/archive/unl_cppd/UNL-CPPD"
+    image_dir: "Original Image"
+    ground_truth_image_dir: "Ground Truth"
+    annotation_dir: "Ground Truth"
+    annotation_formats: [".xml", ".json"]
+    is_labelled: true
+    annotation_paradigm: "morphological_keypoints"
+    resolution: "2454x2056 (Original), 1255x999 (Ground Truth)"
+    class_mappings:
+      leaf:
+        source_label: "leaf"
+        target_class: "leaf"
+        annotation_type: "keypoints"
+        keypoints: ["collar", "tip"]
+        attributes: ["id", "status"]
+        supports_tracking: true
+      stem_base:
+        source_label: "base"
+        target_class: "stem"
+        annotation_type: "keypoint"
+        keypoints: ["base"]
+      whole_plant:
+        source_label: "foreground_in_gt_png"
+        target_class: "whole_plant"
+        annotation_type: "silhouette_mask"
+        note: "Derived from non-white pixels in 1255x999 Ground Truth PNGs."
+    unsupported_classes:
+      - tassel
+      - ear
+      - silk
+      - kernel
+      - disease_lesion
+      - physical_damage
+
+  # ----------------------------------------------------------------------------
+  # 2. MTC-303 (Maize Tassel Count & Segmentation Benchmark)
+  # ----------------------------------------------------------------------------
+  mtc_303:
+    dataset_name: "Maize Tassel Count & Segmentation Benchmark (MTC-303)"
+    modality: "field_canopy_top_view_rgb"
+    root_dir: "corn_phenotyping/datasets/raw/MTC-303/MTC-303"
+    image_dir: "MTC-maize-all-images"
+    mask_dir: "MTC-maize-all-masks"
+    annotation_formats: [".png"]
+    is_labelled: true
+    annotation_paradigm: "binary_semantic_mask"
+    resolution: "512x512"
+    total_images: 303
+    total_masks: 303
+    mask_value_mapping:
+      0: "background"
+      255: "tassel"
+    class_mappings:
+      tassel:
+        source_label: 255
+        target_class: "tassel"
+        annotation_type: "semantic_mask"
+        supports_detection_box: true
+        supports_area_measurement: true
+    unsupported_classes:
+      - whole_plant
+      - leaf
+      - stem
+      - ear
+      - silk
+      - kernel
+      - disease_lesion
+      - physical_damage
+
+  # ----------------------------------------------------------------------------
+  # 3. maize-Redmi-61 (Smartphone Field Tassel Segmentation)
+  # ----------------------------------------------------------------------------
+  maize_redmi_61:
+    dataset_name: "Maize Redmi Note 12 Pro Smartphone Field Tassel Dataset (maize-Redmi-61)"
+    modality: "smartphone_field_rgb_crops"
+    root_dir: "corn_phenotyping/datasets/raw/maize-Redmi-61/maize-Redmi-note12pro"
+    image_dir: "images"
+    mask_dir: "masks"
+    annotation_formats: [".png"]
+    is_labelled: true
+    annotation_paradigm: "binary_semantic_mask"
+    resolution: "1024x1024"
+    total_images: 61
+    total_masks: 61
+    mask_value_mapping:
+      0: "background"
+      255: "tassel"
+    class_mappings:
+      tassel:
+        source_label: 255
+        target_class: "tassel"
+        annotation_type: "semantic_mask"
+        supports_detection_box: true
+        supports_area_measurement: true
+    unsupported_classes:
+      - whole_plant
+      - leaf
+      - stem
+      - ear
+      - silk
+      - kernel
+      - disease_lesion
+      - physical_damage
+
+  # ----------------------------------------------------------------------------
+  # 4. MrMT-1000 (Multi-regional Maize Tassels Unlabelled Field Benchmark)
+  # ----------------------------------------------------------------------------
+  mrmt_1000:
+    dataset_name: "Multi-regional Maize Tassels Field Dataset (MrMT-1000)"
+    modality: "multi_regional_field_rgb"
+    root_dir: "corn_phenotyping/datasets/raw/MrMT-1000/MrMT-1000"
+    image_dir: "."
+    mask_dir: null
+    annotation_formats: []
+    is_labelled: false
+    annotation_paradigm: "unlabelled_field_imagery"
+    resolution: "512x512"
+    total_images: 1000
+    total_masks: 0
+    class_mappings: {}
+    intended_roles:
+      - "Self-supervised representation learning (MAE / DINOv2 pre-training)"
+      - "Semi-supervised pseudo-labeling using models trained on MTC-303 and maize-Redmi-61"
+      - "Out-of-distribution (OOD) false positive evaluation"
+    unsupported_classes:
+      - whole_plant
+      - leaf
+      - stem
+      - tassel
+      - ear
+      - silk
+      - kernel
+      - disease_lesion
+      - physical_damage
+
+  # ----------------------------------------------------------------------------
+  # 5. OpenEar Base (Maize Ear Phenotyping & Segmentation)
+  # ----------------------------------------------------------------------------
+  openear_base:
+    dataset_name: "OpenEar Base Segmentation Dataset"
+    status: "active"
+    active_training: true
+    modality: "harvested_ear_bench_rgb"
+    root_dir: "corn_phenotyping/datasets/raw/openear_base"
+    image_dir: "images"
+    mask_dir: "annotations"
+    annotation_formats: [".png"]
+    is_labelled: true
+    annotation_paradigm: "binary_semantic_mask"
+    resolution: "720x1080"
+    total_images: 919
+    total_masks: 919
+    mask_value_mapping:
+      0: "background"
+      255: "ear"
+    class_mappings:
+      ear:
+        source_label: 255
+        target_class: "ear"
+        annotation_type: "semantic_mask"
+        supports_detection_box: true
+        supports_area_measurement: true
+        supports_morphometry: true
+    unsupported_classes:
+      - whole_plant
+      - leaf
+      - stem
+      - tassel
+      - silk
+      - kernel
+      - disease_lesion
+      - physical_damage
+
+  # ----------------------------------------------------------------------------
+  # 6. OpenEar Augmented (Rotated, Scaled & Jittered Ear Segmentation)
+  # ----------------------------------------------------------------------------
+  openear_augmented:
+    dataset_name: "OpenEar Augmented Segmentation Dataset"
+    status: "active"
+    active_training: true
+    modality: "harvested_ear_bench_rgb_augmented"
+    root_dir: "corn_phenotyping/datasets/raw/openear_augmented"
+    image_dir: "images"
+    mask_dir: "annotations"
+    annotation_formats: [".png"]
+    is_labelled: true
+    annotation_paradigm: "binary_semantic_mask"
+    resolution: "1080x1080"
+    total_images: 3859
+    total_masks: 3859
+    splits:
+      train: 3675
+      valid: 184
+    mask_value_mapping:
+      0: "background"
+      255: "ear"
+    class_mappings:
+      ear:
+        source_label: 255
+        target_class: "ear"
+        annotation_type: "semantic_mask"
+        supports_detection_box: true
+        supports_area_measurement: true
+    unsupported_classes:
+      - whole_plant
+      - leaf
+      - stem
+      - tassel
+      - silk
+      - kernel
+      - disease_lesion
+      - physical_damage
+
+  # ----------------------------------------------------------------------------
+  # 7. Maize Disease Classification Dataset (PlantVillage Corn)
+  # ----------------------------------------------------------------------------
+  maize_disease_classification:
+    dataset_name: "Maize Disease Classification Dataset (PlantVillage Corn)"
+    status: "active"
+    active_training: true
+    source_parquet_file: "corn_phenotyping/datasets/raw/train-00000-of-00001.parquet"
+    modality: "leaf_pathology_rgb"
+    root_dir: "corn_phenotyping/datasets/raw/maize_disease_classification"
+    image_dir: "images"
+    annotation_dir: "annotations"
+    annotation_formats: [".json", ".csv"]
+    is_labelled: true
+    annotation_paradigm: "image_level_classification"
+    resolution: "256x256 (3,852 images), variable up to 3264x2448 (336 images)"
+    total_images: 4188
+    total_annotations: 4188
+    is_augmented: false
+    source_split: "train"
+    class_mappings:
+      0:
+        source_label: 0
+        label_name: "Corn_Blight"
+        disease_common_name: "Northern Leaf Blight"
+        pathogen: "Exserohilum turcicum"
+        category: "fungal_disease"
+        target_class: "disease_lesion"
+        annotation_type: "image_classification"
+        count: 1146
+      1:
+        source_label: 1
+        label_name: "Corn_Common_Rust"
+        disease_common_name: "Common Rust"
+        pathogen: "Puccinia sorghi"
+        category: "fungal_disease"
+        target_class: "disease_lesion"
+        annotation_type: "image_classification"
+        count: 1306
+      2:
+        source_label: 2
+        label_name: "Corn_Gray_Spot"
+        disease_common_name: "Gray Leaf Spot"
+        pathogen: "Cercospora zeae-maydis"
+        category: "fungal_disease"
+        target_class: "disease_lesion"
+        annotation_type: "image_classification"
+        count: 574
+      3:
+        source_label: 3
+        label_name: "Corn_Health"
+        disease_common_name: "Healthy"
+        pathogen: "N/A"
+        category: "healthy"
+        target_class: "leaf"
+        annotation_type: "image_classification"
+        count: 1162
+    supported_tasks:
+      - "Multi-class maize foliar disease classification"
+      - "Disease presence / absence screening (Healthy vs Diseased)"
+      - "Pathogen identification among common foliar fungal infections"
+    unsupported_classes:
+      - whole_plant
+      - stem
+      - tassel
+      - ear
+      - silk
+      - kernel
+      - physical_damage
+

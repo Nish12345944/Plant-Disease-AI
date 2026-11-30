@@ -37,6 +37,10 @@ TEST_CASES = [
     ("Tell me about the uses of aloe vera", "general_plant_information", "GENERAL_PLANT_INFO"),
     ("Hi there, good morning", "unknown", "AMBIGUOUS"),
     ("", "unknown", "INSUFFICIENT_INFO"),
+    ("How many apples are in this image?", "corn_cob_counting", "COUNT_CORN_COBS"),
+    ("Is photo mein kitne seb hain?", "corn_cob_counting", "COUNT_CORN_COBS"),
+    ("Count apples and tomatoes in this video.", "corn_cob_counting", "COUNT_CORN_COBS"),
+    ("What disease does this apple tree leaf have?", "disease_detection", "IDENTIFY_DISEASE"),
 ]
 
 

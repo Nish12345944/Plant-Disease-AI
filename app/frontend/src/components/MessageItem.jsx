@@ -139,8 +139,13 @@ const MessageItem = React.forwardRef(function MessageItem(
   const model1 = data.model1;
   const videoInference = data.video_inference;
   const model2 = data.model2 || videoInference?.model2 || model1?.model2;
+  const model3 = data.model3;
+  const model3_1 = data.model3_1;
+  const cobFillAnalysis = data.cob_fill_analysis;
+  const selectedModels = data.selected_models || data.router?.selected_models || [];
   const routerData = data.router;
-  const annotatedPreviewUrl = data.annotated_preview_url || model2?.annotated_preview_url;
+  const annotatedPreviewUrl = data.annotated_preview_url || cobFillAnalysis?.annotated_preview_url || model3_1?.annotated_preview_url || model3?.annotated_preview_url || model2?.annotated_preview_url;
+  const originalPreviewUrl = data.original_image_url || cobFillAnalysis?.original_preview_url || model3_1?.original_preview_url || model3?.original_preview_url;
   const treatmentData = data.treatment || data.knowledge?.treatment || data.knowledge?.structured_data?.treatment || model2?.treatment;
 
   // Instruction-driven visible card policy
@@ -161,7 +166,12 @@ const MessageItem = React.forwardRef(function MessageItem(
     return { crop: true, disease: true, treatment: true };
   })();
 
-  const hasPlantResult = Boolean(model1 || videoInference);
+  const hasPlantResult = Boolean(
+    model1 && visibleCards.crop !== false
+  ) || Boolean(videoInference);
+  const hasModel3Result = Boolean(model3);
+  const hasModel3_1Result = Boolean(model3_1);
+  const hasCobFillResult = Boolean(cobFillAnalysis);
   const rawCrop = videoInference?.predicted_crop || model1?.predicted_crop || model1?.predicted_label;
   const formatCropDisplay = (raw) => {
     if (!raw) return '';
@@ -260,14 +270,21 @@ const MessageItem = React.forwardRef(function MessageItem(
       </div>
 
       <div className="message-bubble assistant-bubble">
-        {/* Header / Router Intent Pill */}
+        {/* Header / Router Intent & Active Models Pills */}
         <div className="assistant-header-row">
           <span className="brand-name-tag">ALEXA FARMS AI</span>
-          {routerData && routerData.intent && (
-            <span className="intent-badge" title="Query Router Intent">
-              Intent: {typeof routerData.intent === 'string' ? routerData.intent : (routerData.intent?.name || 'unknown')}
-            </span>
-          )}
+          <div className="header-badges-group">
+            {Array.isArray(selectedModels) && selectedModels.map((mName, idx) => (
+              <span key={idx} className="model-selected-badge" title="Model Selected by Query Router">
+                {mName}
+              </span>
+            ))}
+            {routerData && routerData.intent && (
+              <span className="intent-badge" title="Query Router Intent">
+                Intent: {typeof routerData.intent === 'string' ? routerData.intent : (routerData.intent?.name || 'unknown')}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* ========================================================
@@ -286,26 +303,26 @@ const MessageItem = React.forwardRef(function MessageItem(
                   {isUnsupportedCrop
                     ? 'UNSUPPORTED CROP'
                     : isUncertainCrop
-                    ? 'UNCERTAIN CROP'
-                    : reasonCode === 'blurry_image'
-                    ? 'BLURRY PHOTO DETECTED'
-                    : reasonCode === 'low_visibility'
-                    ? 'LOW VISIBILITY / POOR LIGHTING'
-                    : reasonCode === 'non_plant_image'
-                    ? 'NON-PLANT IMAGE'
-                    : reasonCode === 'invalid_file'
-                    ? 'INVALID FILE FORMAT'
-                    : 'IMAGE VALIDATION REJECTED'}
+                      ? 'UNCERTAIN CROP'
+                      : reasonCode === 'blurry_image'
+                        ? 'BLURRY PHOTO DETECTED'
+                        : reasonCode === 'low_visibility'
+                          ? 'LOW VISIBILITY / POOR LIGHTING'
+                          : reasonCode === 'non_plant_image'
+                            ? 'NON-PLANT IMAGE'
+                            : reasonCode === 'invalid_file'
+                              ? 'INVALID FILE FORMAT'
+                              : 'IMAGE VALIDATION REJECTED'}
                 </span>
               </div>
               <span className={`safeguard-badge ${isUnsupportedCrop ? 'badge-unsupported' : isUncertainCrop ? 'badge-uncertain' : 'badge-rejected'}`}>
                 {isUnsupportedCrop
                   ? 'Unsupported Crop'
                   : isUncertainCrop
-                  ? 'Uncertain Crop'
-                  : reasonCode === 'non_plant_image'
-                  ? 'Non-Plant Image'
-                  : reasonCode || cropStatus || 'Rejected'}
+                    ? 'Uncertain Crop'
+                    : reasonCode === 'non_plant_image'
+                      ? 'Non-Plant Image'
+                      : reasonCode || cropStatus || 'Rejected'}
               </span>
             </div>
 
@@ -475,7 +492,7 @@ const MessageItem = React.forwardRef(function MessageItem(
               <div className="model-badge-row">
                 <ShieldCheck size={16} color={
                   treatmentData.curability_badge === 'curable' ? '#10b981' :
-                  treatmentData.curability_badge === 'no_cure' ? '#f43f5e' : '#f59e0b'
+                    treatmentData.curability_badge === 'no_cure' ? '#f43f5e' : '#f59e0b'
                 } />
                 <span className="model-title">
                   {treatmentHeading ? `TREATMENT & CURE: ${treatmentHeading}` : 'TREATMENT & CURE'}
@@ -498,8 +515,8 @@ const MessageItem = React.forwardRef(function MessageItem(
                   <span className={`curable-pill pill-${treatmentData.curability_badge || 'manageable'}`}>
                     {treatmentData.curable_simple || (
                       treatmentData.can_it_be_cured === 'curable' ? 'Yes' :
-                      treatmentData.can_it_be_cured === 'no established cure' ? 'No established cure' :
-                      'Manageable'
+                        treatmentData.can_it_be_cured === 'no established cure' ? 'No established cure' :
+                          'Manageable'
                     )}
                   </span>
                   <span className="curable-reason-text">
@@ -511,36 +528,36 @@ const MessageItem = React.forwardRef(function MessageItem(
               {/* 2. Cure / Treatment */}
               {((Array.isArray(treatmentData.cure_treatment) && treatmentData.cure_treatment.length > 0) ||
                 (Array.isArray(treatmentData.immediate_actions) && treatmentData.immediate_actions.length > 0)) && (
-                <div className="treatment-simple-section">
-                  <span className="simple-section-title">2. Cure / Treatment</span>
-                  <ul className="simple-bullet-list treatment-bullets">
-                    {(Array.isArray(treatmentData.cure_treatment) && treatmentData.cure_treatment.length > 0
-                      ? treatmentData.cure_treatment
-                      : treatmentData.immediate_actions
-                    ).slice(0, 4).map((item, idx) => (
-                      <li key={idx}>
-                        <span>{typeof item === 'string' ? item : (item?.statement || item?.practice || String(item))}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+                  <div className="treatment-simple-section">
+                    <span className="simple-section-title">2. Cure / Treatment</span>
+                    <ul className="simple-bullet-list treatment-bullets">
+                      {(Array.isArray(treatmentData.cure_treatment) && treatmentData.cure_treatment.length > 0
+                        ? treatmentData.cure_treatment
+                        : treatmentData.immediate_actions
+                      ).slice(0, 4).map((item, idx) => (
+                        <li key={idx}>
+                          <span>{typeof item === 'string' ? item : (item?.statement || item?.practice || String(item))}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
               {/* 3. Precautions */}
               {Array.isArray(treatmentData.precautions || treatmentData.application_precautions) && (
                 (treatmentData.precautions || treatmentData.application_precautions).length > 0
               ) && (
-                <div className="treatment-simple-section">
-                  <span className="simple-section-title">3. Precautions</span>
-                  <ul className="simple-bullet-list precautions-bullets">
-                    {(treatmentData.precautions || treatmentData.application_precautions).slice(0, 3).map((item, idx) => (
-                      <li key={idx}>
-                        <span>{typeof item === 'string' ? item : (item?.statement || String(item))}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+                  <div className="treatment-simple-section">
+                    <span className="simple-section-title">3. Precautions</span>
+                    <ul className="simple-bullet-list precautions-bullets">
+                      {(treatmentData.precautions || treatmentData.application_precautions).slice(0, 3).map((item, idx) => (
+                        <li key={idx}>
+                          <span>{typeof item === 'string' ? item : (item?.statement || String(item))}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
               {/* 4. Prevention */}
               {Array.isArray(treatmentData.prevention) && treatmentData.prevention.length > 0 && (
@@ -589,6 +606,648 @@ const MessageItem = React.forwardRef(function MessageItem(
             </div>
           </div>
         )}
+
+        {/* ========================================================
+            SECTION 2.5: 🌽🍅🍎 MULTI-CROP DETECTION & COUNTING (Model 3.1)
+            ======================================================== */}
+        {hasModel3_1Result && (() => {
+          const m31Status = model3_1.status;
+          const isM31Unavailable = m31Status === 'unavailable' || m31Status === 'error' || m31Status === 'not_available';
+          const isM31Invalid = m31Status === 'not_suitable_for_corn_cob_counting';
+          const isM31Video = Boolean(model3_1.is_cob_video || typeof model3_1.unique_cob_count === 'number');
+          const cobDets = Array.isArray(model3_1.cob_detections) ? model3_1.cob_detections : [];
+          const m31Annotated = model3_1.annotated_preview_url || annotatedPreviewUrl;
+          const m31Original = model3_1.original_preview_url || originalPreviewUrl;
+          const countsByClass = isM31Video ? (model3_1.unique_counts_by_class || {}) : (model3_1.counts_by_class || {});
+          const cobCount = Number(countsByClass.corn_cob ?? 0);
+          const tomatoCount = Number(countsByClass.tomato ?? 0);
+          const appleCount = Number(countsByClass.apple ?? 0);
+          const activeClassCount = [cobCount > 0, tomatoCount > 0, appleCount > 0].filter(Boolean).length;
+          const targetClass =
+            model3_1.target_class ||
+            (appleCount > 0 && cobCount === 0 && tomatoCount === 0
+              ? 'apple'
+              : tomatoCount > 0 && cobCount === 0 && appleCount === 0
+                ? 'tomato'
+                : cobCount > 0 && tomatoCount === 0 && appleCount === 0
+                  ? 'corn_cob'
+                  : null);
+          const displayCount = isM31Video
+            ? Number(
+                targetClass === 'apple'
+                  ? (model3_1.unique_apples ?? countsByClass.apple ?? 0)
+                  : targetClass === 'tomato'
+                    ? (model3_1.unique_tomatoes ?? countsByClass.tomato ?? 0)
+                    : targetClass === 'corn_cob'
+                      ? (model3_1.unique_corn_cobs ?? countsByClass.corn_cob ?? 0)
+                      : (model3_1.unique_total_count ?? model3_1.unique_cob_count ?? 0)
+              )
+            : (model3_1.cob_count ?? 0);
+          const m31CardTitle =
+            targetClass === 'apple'
+              ? 'APPLE DETECTION & COUNTING (MODEL 3.1)'
+              : targetClass === 'tomato'
+                ? 'TOMATO DETECTION & COUNTING (MODEL 3.1)'
+                : targetClass === 'corn_cob'
+                  ? 'CORN COB DETECTION & COUNTING (MODEL 3.1)'
+                  : 'MULTI-CROP DETECTION & COUNTING (MODEL 3.1)';
+          const m31CountLabel =
+            targetClass === 'apple'
+              ? (isM31Video ? 'Unique Apples Tracked' : 'Apples Detected')
+              : targetClass === 'tomato'
+                ? (isM31Video ? 'Unique Tomatoes Tracked' : 'Tomatoes Detected')
+                : targetClass === 'corn_cob'
+                  ? (isM31Video ? 'Unique Corn Cobs Tracked' : 'Corn Cobs Detected')
+                  : (isM31Video ? 'Total Unique Objects Tracked' : 'Total Objects Detected');
+
+          return (
+            <div className="model-card model3-card" style={{ borderColor: 'rgba(34, 197, 94, 0.35)' }}>
+              <div className="model-card-header">
+                <div className="model-badge-row">
+                  <Crosshair size={16} color="#22c55e" />
+                  <span className="model-title">{m31CardTitle}</span>
+                </div>
+                <span className={`m3-status-pill ${isM31Invalid ? 'warn' : isM31Unavailable ? 'err' : 'ok'}`}>
+                  {isM31Invalid
+                    ? 'Input Validation Failed'
+                    : isM31Unavailable
+                      ? 'Unavailable'
+                      : isM31Video
+                        ? `Video Tracked (${model3_1.frames_processed || 0} frames)`
+                        : 'YOLOX-S Detector'}
+                </span>
+              </div>
+
+              <div className="model-card-body">
+                {isM31Invalid || isM31Unavailable ? (
+                  <div className="m3-warning-banner">
+                    <AlertTriangle size={16} color="#fbbf24" style={{ flexShrink: 0, marginTop: '2px' }} />
+                    <span>{model3_1.suitability_reason || model3_1.message || 'Input could not be analyzed by Model 3.1.'}</span>
+                  </div>
+                ) : (
+                  <>
+                    {(m31Original || m31Annotated) && (
+                      <div className="m3-visuals-section">
+                        <div className={`m3-visuals-grid ${m31Original && m31Annotated && m31Original !== m31Annotated ? 'two-col' : 'one-col'}`}>
+                          {m31Original && m31Annotated && m31Original !== m31Annotated && (
+                            <div className="m3-img-box">
+                              <div className="m3-img-label">Original Input</div>
+                              <img src={m31Original} alt="Original media input" className="m3-preview-img" />
+                            </div>
+                          )}
+                          {m31Annotated && (
+                            <div className="m3-img-box">
+                              <div className="m3-img-label">
+                                {isM31Video ? 'Model 3.1 Tracked Preview' : `Model 3.1 Detections (${displayCount})`}
+                              </div>
+                              <img src={m31Annotated} alt="Model 3.1 annotated output" className="m3-preview-img" />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="m3-metric-strip">
+                      <div className="m3-kpi-card" style={{ borderColor: 'rgba(34, 197, 94, 0.35)' }}>
+                        <span className="m3-kpi-label">{m31CountLabel}</span>
+                        <span className="m3-kpi-value" style={{ fontSize: '1.35rem', color: '#4ade80' }}>
+                          {displayCount}
+                        </span>
+                      </div>
+
+                      {(!targetClass || activeClassCount > 1) && (cobCount > 0 || tomatoCount > 0 || appleCount > 0) && (
+                        <>
+                          {cobCount > 0 && (
+                            <div className="m3-kpi-card" style={{ borderColor: 'rgba(250, 204, 21, 0.35)' }}>
+                              <span className="m3-kpi-label">Corn Cobs</span>
+                              <span className="m3-kpi-value" style={{ color: '#facc15' }}>{cobCount}</span>
+                            </div>
+                          )}
+                          {tomatoCount > 0 && (
+                            <div className="m3-kpi-card" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+                              <span className="m3-kpi-label">Tomatoes</span>
+                              <span className="m3-kpi-value" style={{ color: '#f87171' }}>{tomatoCount}</span>
+                            </div>
+                          )}
+                          {appleCount > 0 && (
+                            <div className="m3-kpi-card" style={{ borderColor: 'rgba(34, 197, 94, 0.45)' }}>
+                              <span className="m3-kpi-label">Apples</span>
+                              <span className="m3-kpi-value" style={{ color: '#4ade80' }}>{appleCount}</span>
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      {!isM31Video ? (
+                        <div className="m3-kpi-card">
+                          <span className="m3-kpi-label">Mean Confidence</span>
+                          <span className="m3-kpi-value">
+                            {cobDets.length > 0 ? `${(Number(model3_1.mean_confidence || 0) * 100).toFixed(1)}%` : '—'}
+                          </span>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="m3-kpi-card">
+                            <span className="m3-kpi-label">Frames Analyzed</span>
+                            <span className="m3-kpi-value">
+                              {model3_1.frames_processed ?? 0} ({model3_1.sample_fps ?? 3} fps)
+                            </span>
+                          </div>
+                          <div className="m3-kpi-card">
+                            <span className="m3-kpi-label">Occlusions Recovered</span>
+                            <span className="m3-kpi-value">
+                              {model3_1.tracking_summary?.re_identified_after_occlusion ?? 0}
+                            </span>
+                          </div>
+                          {Number(model3_1.provisional_cob_count || 0) > 0 && (
+                            <div className="m3-kpi-card">
+                              <span className="m3-kpi-label">Unconfirmed (1-Frame)</span>
+                              <span className="m3-kpi-value" style={{ color: '#fbbf24' }}>
+                                {model3_1.provisional_cob_count}
+                              </span>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+
+                    {!isM31Video && cobDets.length > 0 && (
+                      <div style={{ marginTop: '10px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {cobDets.map((det) => {
+                          const isTomato = det.class_name === 'tomato';
+                          const isApple = det.class_name === 'apple';
+                          const chipBg = isTomato
+                            ? 'rgba(239, 68, 68, 0.14)'
+                            : isApple
+                              ? 'rgba(34, 197, 94, 0.16)'
+                              : 'rgba(250, 204, 21, 0.12)';
+                          const chipBorder = isTomato
+                            ? '1px solid rgba(239, 68, 68, 0.38)'
+                            : isApple
+                              ? '1px solid rgba(34, 197, 94, 0.42)'
+                              : '1px solid rgba(250, 204, 21, 0.38)';
+                          const chipColor = isTomato ? '#fecaca' : isApple ? '#bbf7d0' : '#fef08a';
+                          const fallbackLabel = isTomato ? `Tomato #${det.cob_id}` : isApple ? `Apple #${det.cob_id}` : `Cob #${det.cob_id}`;
+                          return (
+                            <span
+                              key={`${det.class_name || 'corn_cob'}-${det.cob_id}`}
+                              style={{
+                                padding: '4px 10px',
+                                borderRadius: '999px',
+                                fontSize: '0.78rem',
+                                background: chipBg,
+                                border: chipBorder,
+                                color: chipColor,
+                              }}
+                            >
+                              <strong>{det.label || fallbackLabel}</strong> — {(Number(det.confidence || 0) * 100).toFixed(1)}%
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {isM31Video && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px' }}>
+                        {Array.isArray(model3_1.frame_results) && model3_1.frame_results.length > 0 && (
+                          <button
+                            className="btn-extracted-frames"
+                            onClick={() => onOpenFramesModal({ ...model3_1, is_model3_1_video: true })}
+                          >
+                            <Film size={15} />
+                            <span>Inspect Model 3.1 Tracked Frames ({model3_1.frame_results.length})</span>
+                            <ChevronRight size={15} />
+                          </button>
+                        )}
+                        {model3_1.annotated_video_url && (
+                          <a
+                            className="btn-extracted-frames"
+                            href={model3_1.annotated_video_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ textDecoration: 'none' }}
+                          >
+                            <Film size={15} />
+                            <span>Open Tracked Video Clip</span>
+                            <ExternalLink size={14} />
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ========================================================
+            SECTION 2.5: CORN COB FILL v2 & AGRONOMIC PLANT ADVISOR
+            ======================================================== */}
+        {hasCobFillResult && (() => {
+          const cfStatus = cobFillAnalysis.status;
+          const isAssessable = Boolean(cobFillAnalysis.assessable);
+          const adv = cobFillAnalysis.advisory || {};
+          const cfOriginal = cobFillAnalysis.original_preview_url || originalPreviewUrl;
+          const cfAnnotated = cobFillAnalysis.annotated_preview_url;
+          const sev = String(adv.severity || 'info').toLowerCase();
+          const sevClass = (sev === 'high' || sev === 'severe') ? 'err' : (sev === 'moderate' ? 'warn' : 'ok');
+
+          return (
+            <div className="model-card model3-card" style={{ borderColor: 'rgba(250, 204, 21, 0.4)' }}>
+              <div className="model-card-header">
+                <div className="model-badge-row">
+                  <Crosshair size={16} color="#facc15" />
+                  <span className="model-title">CORN COB FILL &amp; AGRONOMIC ADVISOR (MODEL 3 v2)</span>
+                </div>
+                <span className={`m3-status-pill ${!isAssessable ? 'warn' : sevClass}`}>
+                  {!isAssessable ? 'Insufficient Cob Evidence' : (adv.condition_label || cfStatus)}
+                </span>
+              </div>
+
+              <div className="model-card-body">
+                {!isAssessable ? (
+                  <div className="m3-warning-banner">
+                    <AlertTriangle size={16} color="#fbbf24" style={{ flexShrink: 0, marginTop: '2px' }} />
+                    <span>{adv.plant_diagnosis || cobFillAnalysis.message || 'No visible corn cob region was detected for fill assessment.'}</span>
+                  </div>
+                ) : (
+                  <>
+                    {(cfOriginal || cfAnnotated) && (
+                      <div className="m3-visuals-section">
+                        <div className={`m3-visuals-grid ${cfOriginal && cfAnnotated && cfOriginal !== cfAnnotated ? 'two-col' : 'one-col'}`}>
+                          {cfOriginal && cfAnnotated && cfOriginal !== cfAnnotated && (
+                            <div className="m3-img-box">
+                              <div className="m3-img-label">Original Input</div>
+                              <img src={cfOriginal} alt="Original cob input" className="m3-preview-img" />
+                            </div>
+                          )}
+                          {cfAnnotated && (
+                            <div className="m3-img-box">
+                              <div className="m3-img-label">
+                                {cobFillAnalysis.is_video
+                                  ? `Best Tracked Cob Frame (${cobFillAnalysis.assessable_frames || 0}/${cobFillAnalysis.frames_processed || 0})`
+                                  : 'Filled / Empty / Diseased Overlay'}
+                              </div>
+                              <img src={cfAnnotated} alt="Cob fill segmentation overlay" className="m3-preview-img" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="m3-legend-row">
+                          <span className="m3-legend-item"><i style={{ background: '#eab308' }} /> Filled Kernels</span>
+                          <span className="m3-legend-item"><i style={{ background: '#f97316' }} /> Empty / Tip-Back</span>
+                          <span className="m3-legend-item"><i style={{ background: '#ef4444' }} /> Diseased / Damaged</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {Array.isArray(cobFillAnalysis.flagged_cobs_for_removal) && cobFillAnalysis.flagged_cobs_for_removal.length > 0 && (
+                      <div
+                        className="mt-sm mb-sm"
+                        style={{
+                          padding: '0.7rem 0.85rem',
+                          borderRadius: '8px',
+                          background: 'rgba(239, 68, 68, 0.14)',
+                          border: '1px solid rgba(239, 68, 68, 0.48)',
+                          color: '#fecaca',
+                          fontSize: '0.84rem',
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, color: '#fca5a5', marginBottom: '0.25rem' }}>
+                          <AlertTriangle size={16} color="#f87171" />
+                          <span>
+                            PLANT REMOVAL / ROGUING ALERT — {cobFillAnalysis.flagged_cobs_for_removal.map((f) => f.label || `Cob #${f.cob_id}`).join(', ')}
+                          </span>
+                        </div>
+                        <div>
+                          Remove &amp; isolate flagged infected cob(s)/stalk(s) in a closed bag before harvest—do not mix into healthy grain or leave rotten kernels on soil.
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="m3-metric-strip">
+                      <div className="m3-kpi-card" style={{ borderColor: 'rgba(234, 179, 8, 0.35)' }}>
+                        <span className="m3-kpi-label">Filled Kernels</span>
+                        <span className="m3-kpi-value" style={{ color: '#facc15' }}>
+                          {Number(cobFillAnalysis.filled_pct || 0).toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="m3-kpi-card" style={{ borderColor: 'rgba(249, 115, 22, 0.35)' }}>
+                        <span className="m3-kpi-label">Empty / Missing</span>
+                        <span className="m3-kpi-value" style={{ color: '#fb923c' }}>
+                          {Number(cobFillAnalysis.empty_pct || 0).toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="m3-kpi-card" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+                        <span className="m3-kpi-label">Diseased / Damaged</span>
+                        <span className="m3-kpi-value" style={{ color: '#f87171' }}>
+                          {Number(cobFillAnalysis.diseased_pct || 0).toFixed(1)}%
+                        </span>
+                      </div>
+                    </div>
+
+                    {Array.isArray(cobFillAnalysis.per_cob_results) && cobFillAnalysis.per_cob_results.length > 0 && (
+                      <div className="mt-sm" style={{ padding: '0.65rem 0.8rem', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <div style={{ fontWeight: 600, marginBottom: '0.45rem', fontSize: '0.84rem', color: '#e2e8f0' }}>
+                          Per-Cob Breakdown ({cobFillAnalysis.per_cob_results.length} Cobs Analyzed)
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem' }}>
+                          {cobFillAnalysis.per_cob_results.map((cob) => {
+                            const isDanger = Boolean(cob.remove_plant || cob.badge_tone === 'danger');
+                            const isWarn = cob.badge_tone === 'warn' || cob.badge_tone === 'moderate';
+                            const badgeBg = isDanger
+                              ? 'rgba(239, 68, 68, 0.22)'
+                              : (isWarn ? 'rgba(245, 158, 11, 0.20)' : 'rgba(34, 197, 94, 0.20)');
+                            const badgeFg = isDanger ? '#fca5a5' : (isWarn ? '#fde68a' : '#86efac');
+                            const borderCol = isDanger ? 'rgba(239, 68, 68, 0.45)' : 'rgba(255,255,255,0.10)';
+                            return (
+                              <div
+                                key={cob.cob_id}
+                                style={{
+                                  padding: '0.5rem 0.65rem',
+                                  borderRadius: '7px',
+                                  background: 'rgba(15, 23, 42, 0.45)',
+                                  border: `1px solid ${borderCol}`,
+                                }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.3rem', gap: '0.35rem' }}>
+                                  <strong style={{ fontSize: '0.83rem', color: '#f8fafc' }}>
+                                    {cob.label || `Cob #${cob.cob_id}`}
+                                  </strong>
+                                  <span
+                                    style={{
+                                      fontSize: '0.70rem',
+                                      fontWeight: 700,
+                                      padding: '0.12rem 0.42rem',
+                                      borderRadius: '999px',
+                                      background: badgeBg,
+                                      color: badgeFg,
+                                    }}
+                                  >
+                                    {cob.action_tag || cob.status_badge}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: '0.78rem', color: '#cbd5e1', display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+                                  <span style={{ color: '#facc15' }}>Filled: {Number(cob.filled_pct || 0).toFixed(1)}%</span>
+                                  <span style={{ color: '#fb923c' }}>Empty: {Number(cob.empty_pct || 0).toFixed(1)}%</span>
+                                  <span style={{ color: '#f87171' }}>Diseased: {Number(cob.diseased_pct || 0).toFixed(1)}%</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {adv.plant_diagnosis && (
+                      <div className="mt-sm" style={{ padding: '0.65rem 0.8rem', borderRadius: '8px', background: 'rgba(255,255,255,0.04)' }}>
+                        <div style={{ fontWeight: 600, marginBottom: '0.25rem', fontSize: '0.84rem', color: '#e2e8f0' }}>
+                          Plant &amp; Pollination Diagnosis
+                        </div>
+                        <div style={{ fontSize: '0.84rem', color: '#cbd5e1', lineHeight: 1.45 }}>
+                          {adv.plant_diagnosis}
+                        </div>
+                      </div>
+                    )}
+
+                    {Array.isArray(adv.immediate_actions) && adv.immediate_actions.length > 0 && (
+                      <div className="mt-sm" style={{ padding: '0.65rem 0.8rem', borderRadius: '8px', background: 'rgba(34, 197, 94, 0.08)', border: '1px solid rgba(34, 197, 94, 0.22)' }}>
+                        <div style={{ fontWeight: 600, marginBottom: '0.3rem', fontSize: '0.84rem', color: '#86efac' }}>
+                          Immediate Field Actions
+                        </div>
+                        <ul style={{ margin: 0, paddingLeft: '1.15rem', fontSize: '0.83rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                          {adv.immediate_actions.map((act, idx) => (
+                            <li key={idx} style={{ marginBottom: '0.2rem' }}>{act}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {Array.isArray(adv.next_season_prevention) && adv.next_season_prevention.length > 0 && (
+                      <div className="mt-sm" style={{ padding: '0.65rem 0.8rem', borderRadius: '8px', background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.22)' }}>
+                        <div style={{ fontWeight: 600, marginBottom: '0.3rem', fontSize: '0.84rem', color: '#93c5fd' }}>
+                          Next-Season Prevention Checklist
+                        </div>
+                        <ul style={{ margin: 0, paddingLeft: '1.15rem', fontSize: '0.83rem', color: '#cbd5e1', lineHeight: 1.45 }}>
+                          {adv.next_season_prevention.map((tip, idx) => (
+                            <li key={idx} style={{ marginBottom: '0.2rem' }}>{tip}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {adv.hinglish_summary && (
+                      <div className="mt-sm" style={{ padding: '0.55rem 0.75rem', borderRadius: '8px', background: 'rgba(250, 204, 21, 0.08)', fontSize: '0.82rem', color: '#fde68a' }}>
+                        <strong>Hindi/Hinglish Advisor:</strong> {adv.hinglish_summary}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ========================================================
+            SECTION 3: 🌽 CORN PHENOTYPING & STRUCTURE ANALYSIS (Model 3)
+            ======================================================== */}
+        {hasModel3Result && (() => {
+          const m3Status = model3.status;
+          const isM3Unsuitable = m3Status === 'not_suitable_for_corn_phenotyping';
+          const isM3Unavailable = m3Status === 'unavailable' || m3Status === 'error' || m3Status === 'not_available';
+          const isM3Video = typeof model3.unique_ear_count === 'number';
+          const earDets = Array.isArray(model3.ear_detections) ? model3.ear_detections : [];
+          const parts = model3.plant_parts || {};
+          const seedRegs = model3.seed_regions || {};
+          const pathology = model3.pathology || {};
+          const cobFill = model3.visible_cob_surface_fill || {};
+          const m3Annotated = model3.annotated_preview_url || annotatedPreviewUrl;
+          const m3Original = model3.original_preview_url || originalPreviewUrl;
+
+          const partRows = [
+            { key: 'filled_region', label: 'Filled Seed Region', data: seedRegs.filled_region, color: '#facc15', note: 'Mutually exclusive seed seg.' },
+            { key: 'empty_region', label: 'Empty Seed Region', data: seedRegs.empty_region, color: '#f97316', note: 'Mutually exclusive seed seg.' },
+            { key: 'underdeveloped_region', label: 'Underdeveloped Region', data: seedRegs.underdeveloped_region, color: '#a8a29e', note: 'Experimental / unreliable (low Dice)' },
+            { key: 'leaf', label: 'Leaf', data: parts.leaf, color: '#10b981', note: 'Supported plant part' },
+            { key: 'stem', label: 'Stem', data: parts.stem, color: '#06b6d4', note: 'Supported plant part' },
+            { key: 'silk', label: 'Silk', data: parts.silk, color: '#ec4899', note: 'Supported plant part' },
+            { key: 'husk', label: 'Husk', data: parts.husk, color: '#8b5cf6', note: 'Supported plant part' },
+            { key: 'tassel', label: 'Tassel', data: parts.tassel, color: '#3b82f6', note: 'Supported plant part' },
+            { key: 'disease_region', label: 'Disease Region', data: pathology.disease_region, color: '#ef4444', note: 'Spatial localization only (no pathogen ID)' },
+            { key: 'damaged_region', label: 'Damaged Region', data: pathology.damaged_region, color: '#f59e0b', note: 'Domain-limited / low Dice in v1' },
+          ].filter(r => r.data && r.data.status !== 'not_available');
+
+          return (
+            <div className={`model-card model3-card ${isM3Unsuitable ? 'unsuitable' : ''}`}>
+              <div className="model-card-header">
+                <div className="model-badge-row">
+                  <Crosshair size={16} color={isM3Unsuitable ? '#f59e0b' : '#22c55e'} />
+                  <span className="model-title">CORN PHENOTYPING (MODEL 3)</span>
+                </div>
+                <span className={`m3-status-pill ${isM3Unsuitable ? 'warn' : isM3Unavailable ? 'err' : 'ok'}`}>
+                  {isM3Unsuitable
+                    ? 'Not Suitable for Corn Phenotyping'
+                    : isM3Unavailable
+                      ? 'Unavailable'
+                      : isM3Video
+                        ? `Video Tracked (${model3.frames_processed || 0} frames)`
+                        : 'Epoch 20 Unified Model'}
+                </span>
+              </div>
+
+              <div className="model-card-body">
+                {isM3Unsuitable || isM3Unavailable ? (
+                  <div className="m3-warning-banner">
+                    <AlertTriangle size={16} color="#fbbf24" style={{ flexShrink: 0, marginTop: '2px' }} />
+                    <span>{model3.suitability_reason || model3.message || model3.reason || 'Input could not be processed for corn phenotyping.'}</span>
+                  </div>
+                ) : (
+                  <>
+                    {model3.suitability_warning && (
+                      <div className="m3-warning-banner mb-sm">
+                        <Info size={15} color="#fbbf24" style={{ flexShrink: 0, marginTop: '2px' }} />
+                        <span>{model3.suitability_warning}</span>
+                      </div>
+                    )}
+
+                    {/* Original vs Annotated Visual Panel */}
+                    {(m3Original || m3Annotated) && (
+                      <div className="m3-visuals-section">
+                        <div className={`m3-visuals-grid ${m3Original && m3Annotated && m3Original !== m3Annotated ? 'two-col' : 'one-col'}`}>
+                          {m3Original && m3Annotated && m3Original !== m3Annotated && (
+                            <div className="m3-img-box">
+                              <div className="m3-img-label">Original Input</div>
+                              <img src={m3Original} alt="Original corn input" className="m3-preview-img" />
+                            </div>
+                          )}
+                          {m3Annotated && (
+                            <div className="m3-img-box">
+                              <div className="m3-img-label">
+                                {isM3Video ? 'Model 3 Tracked Frame Preview' : 'Model 3 Detections & Segmentation'}
+                              </div>
+                              <img src={m3Annotated} alt="Model 3 annotated output" className="m3-preview-img" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="m3-legend-row">
+                          <span className="m3-legend-item"><i style={{ background: '#22c55e' }} /> Ear Box (FCOS)</span>
+                          <span className="m3-legend-item"><i style={{ background: '#facc15' }} /> Filled</span>
+                          <span className="m3-legend-item"><i style={{ background: '#f97316' }} /> Empty</span>
+                          <span className="m3-legend-item"><i style={{ background: '#10b981' }} /> Leaf</span>
+                          <span className="m3-legend-item"><i style={{ background: '#06b6d4' }} /> Stem</span>
+                          <span className="m3-legend-item"><i style={{ background: '#ec4899' }} /> Silk</span>
+                          <span className="m3-legend-item"><i style={{ background: '#8b5cf6' }} /> Husk</span>
+                          <span className="m3-legend-item"><i style={{ background: '#3b82f6' }} /> Tassel</span>
+                          <span className="m3-legend-item"><i style={{ background: '#ef4444' }} /> Disease Region</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Video Multi-Frame Tracking Summary vs Single Image FCOS Ear Summary */}
+                    {isM3Video ? (
+                      <div className="m3-video-summary-box">
+                        <div className="m3-metric-strip">
+                          <div className="m3-kpi-card">
+                            <span className="m3-kpi-label">Unique Tracked Ears (Confirmed)</span>
+                            <span className="m3-kpi-value">{model3.unique_ear_count ?? 0}</span>
+                          </div>
+                          <div className="m3-kpi-card">
+                            <span className="m3-kpi-label">Frames Analyzed</span>
+                            <span className="m3-kpi-value">{model3.frames_processed ?? 0} ({model3.sample_fps ?? 2} fps)</span>
+                          </div>
+                          <div className="m3-kpi-card">
+                            <span className="m3-kpi-label">Occlusions Recovered</span>
+                            <span className="m3-kpi-value">{model3.tracking_summary?.re_identified_after_occlusion ?? 0}</span>
+                          </div>
+                        </div>
+
+                        {Array.isArray(model3.frame_results) && model3.frame_results.length > 0 && (
+                          <button
+                            className="btn-extracted-frames mt-sm"
+                            onClick={() => onOpenFramesModal({ ...model3, is_model3_video: true })}
+                          >
+                            <Film size={15} />
+                            <span>Inspect Model 3 Tracked Frames ({model3.frame_results.length})</span>
+                            <ChevronRight size={15} />
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="m3-tables-wrapper">
+                        <div className="m3-metric-strip">
+                          <div className="m3-kpi-card">
+                            <span className="m3-kpi-label">Ear Count (FCOS Object Detection)</span>
+                            <span className="m3-kpi-value">
+                              {model3.ear_count ?? 0}
+                              {earDets.length > 0 && (
+                                <small className="m3-kpi-sub">
+                                  {' '}({earDets.map(d => `${(Number(d.confidence || 0) * 100).toFixed(0)}%`).join(', ')})
+                                </small>
+                              )}
+                            </span>
+                          </div>
+                          <div className="m3-kpi-card">
+                            <span className="m3-kpi-label">Cob Surface Seed Ratio</span>
+                            <span className="m3-kpi-value">
+                              {cobFill.status === 'assessable'
+                                ? `~${cobFill.filled_pct}% Filled / ${cobFill.empty_pct}% Empty`
+                                : 'Per-ear N/A (not_assessable)'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {partRows.length > 0 && (
+                          <div className="m3-table-scroll">
+                            <table className="m3-table">
+                              <thead>
+                                <tr>
+                                  <th>Structure / Region</th>
+                                  <th>Method</th>
+                                  <th>Est. Regions</th>
+                                  <th>Coverage</th>
+                                  <th>Status / Limitation</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {partRows.map((row) => {
+                                  const areaPct = ((Number(row.data.area_ratio || 0)) * 100).toFixed(1);
+                                  const comps = row.data.component_count ?? 0;
+                                  const isWarn = row.key === 'underdeveloped_region' || row.key === 'damaged_region';
+                                  return (
+                                    <tr key={row.key} className={comps > 0 ? 'row-present' : 'row-absent'}>
+                                      <td>
+                                        <span className="m3-row-label">
+                                          <i style={{ background: row.color }} />
+                                          {row.label}
+                                        </span>
+                                      </td>
+                                      <td>Seg. Connected Regions</td>
+                                      <td>{comps}</td>
+                                      <td>{areaPct}%</td>
+                                      <td className={isWarn ? 'text-amber-warn' : ''}>{row.note}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Explicit Model 3 Capability & Reliability Disclosures */}
+                    <div className="m3-limits-footer">
+                      <span>• Whole-plant detection: <strong>Disabled</strong> (0 annotations)</span>
+                      <span>• Per-ear seed fill %: <strong>Not assessable</strong> (no paired ear/seed boxes)</span>
+                      <span>• Segmented part counts are connected-component estimates without detector count confidence.</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* ========================================================
             SECTION 4: VIDEO FRAMES MODAL TRIGGER (If Video)

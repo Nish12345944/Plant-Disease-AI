@@ -83,7 +83,42 @@ INTENT_PATTERNS = {
         r"\b(care (tips|guide)|watering schedule|best fertilizer for|fertilizer|fertiliser|manure|compost)\b",
         r"\b(uses of|benefits of)\b",
     ],
-
+    Intent.FULL_PLANT_ANALYSIS: [
+        r"\b(identify (this|the)? (plant|crop).*check.*disease.*count.*fruit)\b",
+        r"\b(plant.*disease.*fruit.*count)\b",
+        r"\b(check.*disease.*and count.*fruit)\b",
+    ],
+    Intent.COUNT_FRUITS: [
+        r"\b(count|how many|number of|tally|estimate)\s+(?:(?:the|all|these|those|visible)\s+)*(fruits?|cucumbers?|peppers?|pods?|berries|produce|yield)\b",
+        r"\b(fruit count|count fruits|count fruit|kitne phal|phal gino|fruit counting)\b",
+        r"\bhow many (fruits?)\s+(are there|can you see|visible)\b",
+    ],
+    Intent.ASSESS_KERNEL_FILL: [
+        r"\b(kernel[- ]fill|ear fill|cob fill|grain fill|tip void|blank cob|kernel development)\b",
+        r"\b(assess|check|evaluate|calculate|inspect) (the )?(kernel|ear|cob) (fill|development|kernels)\b",
+        r"\b(filled|empty|underdeveloped)\s+(and\s+(empty|filled|underdeveloped)\s+)?(seed|kernel)?\s*regions?\b",
+        r"(%|\bpercent\w*)\s*(of\s+)?(this\s+|the\s+|cob\s+|corn\s+)?(filled|empty|diseased)",
+        r"\b(filled|empty|diseased|damaged)\s+(?:kernels?\s+|seeds?\s+|regions?\s+|area\s+)?(?:%|percent(?:age)?|ratio|share)\b",
+        r"\b(filled\s+and\s+empty|empty\s+and\s+filled|half[- ]?filled|poorly[- ]?filled|empty\s+kernel\s+percent\w*|how\s+much(?:\s+of\s+this\s+(?:corn|cob|ear))?\s+is\s+(?:filled|empty)|(?:kitn[aei]|how\s+many)\s+bhar[aei]|bhar[aei]\s+hai)\b",
+    ],
+    Intent.COUNT_CORN_COBS: [
+        r"\b(how many|count|number of|total count|total number of|tally|estimate|counting)\b.*\b(corns?|corn cobs?|cobs?|maize cobs?|pieces of corn|corn fruits?|bhutt(?:a|e|on)|makk(?:a|e|i|ai)|chhalli|tomato(?:es)?|cherry tomato(?:es)?|tamatar|tamatr|apples?|seb(?:on)?)\b(?!\s*(?:plant|leaf|leaves|tree|trees|crop)\b)",
+        r"\b(corns?|corn|maize|bhutt(?:a|e|on)|makk(?:a|e|i|ai)|chhalli|tomato(?:es)?|tamatar|tamatr|apples?|seb(?:on)?)\b.*\b(how many|count|counting|number of|total|kitne|kitna|kitni|gino|ginti)\b",
+        r"\b(kitne|kitna|kitni)\s+(?:the\s+|ye\s+|yeh\s+|all\s+|visible\s+|makk(?:a|e|i)\s+ke\s+)*(corns?|corn cobs?|cobs?|ears?|bhutt(?:a|e|on)|makk(?:a|e|i)|chhalli|tomato(?:es)?|tamatar|tamatr|apples?|seb(?:on)?)\b",
+        r"\b(seb|apples?|tamatar|tomato(?:es)?)\s+(gino|ginti|count)\b",
+        r"\b(detect|find|spot|locate|identify|show|mark|box)\s+(?:all\s+|every\s+|the\s+|these\s+|those\s+|visible\s+)*(corns?|corn cobs?|cobs?|bhutt(?:a|e|on)|tomato(?:es)?|tamatar|apples?|seb)\b",
+        r"\b(track|tracking)\s+(?:all\s+|the\s+|unique\s+|visible\s+)*(corns?|corn cobs?|cobs?|tomato(?:es)?|tamatar|apples?|seb)\b",
+    ],
+    Intent.CORN_PHENOTYPING: [
+        r"\b(corn|maize)\s+(phenotyp\w*|structur\w*|organs?|parts?|ears?|tassels?|silks?|husks?|stems?|stalks?|leaves|leaf)\b",
+        r"\b(how many|count|number of|tally|estimate)\s+(?:(?:the|all|these|those|visible)\s+)*(?:corn\s+)?(ears?|tassels?|silks?|husks?|stems?|stalks?|corn\s+leaves|plant\s+parts?)\b",
+        r"\b(?:how\s+many|count)\s+(?:the\s+|all\s+|visible\s+)*leaves\b",
+        r"\b(identify|detect|show|find|segment|highlight|locate|list|what)\s+(?:(?:the|all|these|those|visible|any)\s+)*(plant\s+parts?|corn\s+parts?|ears?|tassels?|silks?|husks?|stems?|stalks?|damaged\s+regions?|disease\s+regions?|seed\s+regions?|filled\s+(?:and\s+empty\s+)?(?:seed\s+)?regions?|empty\s+(?:seed\s+)?regions?|underdeveloped\s+(?:seed\s+)?regions?)\b",
+        r"\b(damaged\s+regions?|disease\s+regions?|filled\s+regions?|empty\s+regions?|underdeveloped\s+regions?)\b",
+        r"\b(analyze|inspect|examine|evaluate|phenotyp\w*)\s+(?:this\s+|the\s+|my\s+)?(?:corn|maize)(?:\s+(?:image|photo|picture|video|clip|plant|ear))?\b",
+        r"\b(analyze|track|count)\s+(?:this\s+|the\s+)?(?:video|clip)\s+.*\b(ears?|tassels?)\b",
+        r"\b(track|tracking)\s+(?:corn\s+)?(ears?)\b",
+    ],
 }
 
 
@@ -116,6 +151,16 @@ def classify_intent_from_text(
             "User intent is ambiguous or too brief without visual or conversational context."
         )
 
+    # Visual-context count follow-ups (e.g. "How many are there?", "Count them.", "Give me the total count.")
+    if has_visual_context and not re.search(r"\b(tomato(?:es)?|apple(?:s)?|cucumber(?:s)?|banana(?:s)?|pepper(?:s)?|leaves|leaf|disease)\b", text):
+        if re.match(
+            r"^\s*(how many(\s+(are\s+there|can\s+you\s+see|do\s+you\s+see|are\s+visible|visible))?\??|"
+            r"count\s+(them|it|all|all\s+of\s+them|these|those)|give\s+me\s+the\s+total\s+count|"
+            r"what\s+is\s+the\s+total\s+count|total\s+count|count|gino)\s*[\.\?!]*\s*$",
+            text.strip(),
+        ):
+            return Intent.COUNT_CORN_COBS, 0.90, False, None
+
     matched_scores: dict[Intent, float] = {}
 
     for intent, patterns in INTENT_PATTERNS.items():
@@ -126,6 +171,11 @@ def classify_intent_from_text(
         if score > 0:
             matched_scores[intent] = score
 
+    # Disambiguate Hinglish cob fill ("bhutta/corn kitna bhara hai") from cob counting
+    if Intent.COUNT_CORN_COBS in matched_scores and Intent.ASSESS_KERNEL_FILL in matched_scores:
+        if re.search(r"\b(bhar[aei]|khal[aei]|fill|filled|empty)\b", text) and not re.search(r"\b(how many|count\w*|gino|kitne\s+(?:corns?|cobs?|bhutt|pieces))\b", text):
+            matched_scores.pop(Intent.COUNT_CORN_COBS, None)
+
     # Factor in Entity Actions with high weighting
     if entities.action:
         if entities.action == "cause":
@@ -135,7 +185,15 @@ def classify_intent_from_text(
         elif entities.action == "prevention":
             matched_scores[Intent.PREVENTION] = matched_scores.get(Intent.PREVENTION, 0.0) + 2.0
         elif entities.action == "identification":
-            matched_scores[Intent.IDENTIFY_CROP] = matched_scores.get(Intent.IDENTIFY_CROP, 0.0) + 1.5
+            # Only boost IDENTIFY_CROP when not specifically asking about disease, phenotyping organs, kernel regions, or cob counting
+            if not any(k in matched_scores for k in (Intent.IDENTIFY_DISEASE, Intent.CORN_PHENOTYPING, Intent.ASSESS_KERNEL_FILL, Intent.COUNT_CORN_COBS)):
+                matched_scores[Intent.IDENTIFY_CROP] = matched_scores.get(Intent.IDENTIFY_CROP, 0.0) + 1.5
+            elif Intent.CORN_PHENOTYPING in matched_scores:
+                matched_scores[Intent.CORN_PHENOTYPING] += 1.0
+            elif Intent.COUNT_CORN_COBS in matched_scores:
+                matched_scores[Intent.COUNT_CORN_COBS] += 1.0
+            elif Intent.ASSESS_KERNEL_FILL in matched_scores:
+                matched_scores[Intent.ASSESS_KERNEL_FILL] += 1.0
         elif entities.action == "symptoms":
             matched_scores[Intent.SYMPTOMS] = matched_scores.get(Intent.SYMPTOMS, 0.0) + 2.0
         elif entities.action == "diagnosis":

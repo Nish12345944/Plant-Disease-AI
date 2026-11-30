@@ -2,13 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import MessageItem from './MessageItem';
 import { Sprout, MessageSquare, UploadCloud, Image as ImageIcon, Video as VideoIcon } from 'lucide-react';
 
-export default function ConversationArea({ 
-  messages, 
-  onSelectPrompt, 
-  onOpenFramesModal, 
+export default function ConversationArea({
+  messages,
+  onSelectPrompt,
+  onOpenFramesModal,
   onInspectTelemetry,
   onFileDrop,
-  isLoading 
+  isLoading
 }) {
   const containerRef = useRef(null);
   const bottomRef = useRef(null);
@@ -40,6 +40,8 @@ export default function ConversationArea({
     if (latestMessage.role === 'assistant') {
       const isMediaAnalysis = Boolean(
         latestMessage.data?.model1 ||
+        latestMessage.data?.model3 ||
+        latestMessage.data?.model3_1 ||
         latestMessage.data?.video_inference ||
         latestMessage.data?.original_image_url ||
         latestMessage.data?.media_type === 'image' ||
@@ -76,10 +78,13 @@ export default function ConversationArea({
   }, [messages, isLoading]);
 
   const samplePrompts = [
+    "How many corns are visible?",
+    "Count all visible corn cobs.",
+    "Identify the plant and count how many corns are visible.",
+    "Count unique corns in this video.",
     "What plant is this?",
     "What disease does this plant have?",
-    "How do I treat early blight?",
-    "इस पौधे में कौन सी बीमारी है?",
+    "Identify the plant parts and seed regions.",
   ];
 
   const handleDragOver = (e) => {
@@ -126,7 +131,7 @@ export default function ConversationArea({
           </p>
 
           {/* Interactive Drag & Drop Uploader Card */}
-          <div 
+          <div
             className={`uploader-drop-card ${isCardDragOver ? 'drag-active' : ''}`}
             onDragOver={handleDragOver}
             onDragEnter={handleDragOver}
@@ -137,7 +142,7 @@ export default function ConversationArea({
             tabIndex={0}
             title="Click or drop an image/video to analyze"
           >
-            <input 
+            <input
               type="file"
               ref={fileInputRef}
               style={{ display: 'none' }}
@@ -178,10 +183,10 @@ export default function ConversationArea({
           {messages.map((msg, index) => {
             const isLatestAssistant = index === messages.length - 1 && msg.role === 'assistant';
             return (
-              <MessageItem 
+              <MessageItem
                 key={msg.id || index}
                 ref={isLatestAssistant ? latestAssistantMessageRef : null}
-                message={msg} 
+                message={msg}
                 onOpenFramesModal={onOpenFramesModal}
                 onInspectTelemetry={onInspectTelemetry}
               />

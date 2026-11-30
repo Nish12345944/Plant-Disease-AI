@@ -16,7 +16,7 @@ from typing import Any, Optional, Union
 from router.entity_extractor import extract_entities
 from router.intent_classifier import classify_intent_from_text
 from router.normalizer import normalize_text
-from router.response_mode import ResponseMode, detect_response_mode
+from router.response_mode import ResponseMode, detect_response_mode, resolve_model3_1_target_class
 from router.taxonomy import (
     INTENT_ROUTING_MAP,
     ExtractedEntities,
@@ -38,6 +38,11 @@ LEGACY_INTENT_MAP = {
     Intent.PREVENTION: "treatment_information",
     Intent.GENERAL_PLANT_INFO: "general_plant_information",
     Intent.FOLLOW_UP: "treatment_information",
+    Intent.COUNT_FRUITS: "fruit_counting",
+    Intent.COUNT_CORN_COBS: "corn_cob_counting",
+    Intent.ASSESS_KERNEL_FILL: "kernel_fill_assessment",
+    Intent.CORN_PHENOTYPING: "corn_phenotyping",
+    Intent.FULL_PLANT_ANALYSIS: "comprehensive_plant_analysis",
     Intent.AMBIGUOUS: "unknown",
     Intent.INSUFFICIENT_INFORMATION: "unknown",
 }
@@ -121,7 +126,13 @@ def route_multimodal_query(
                 active_context[k] = v
 
     # 5. Intent Classification & Response Mode Resolution
-    mode_result = detect_response_mode(query_text, has_media=has_visual)
+    # Run response_mode on normalized text when raw missed Hinglish synonyms, merging seamlessly
+    mode_input = normalized_text if language == "hi-Latn" else query_text
+    mode_result = detect_response_mode(mode_input, has_media=has_visual)
+    if mode_result.is_unrecognized and normalized_text and normalized_text != query_text.lower().strip():
+        norm_mode = detect_response_mode(normalized_text, has_media=has_visual)
+        if not norm_mode.is_unrecognized:
+            mode_result = norm_mode
 
     intent, confidence, needs_clarification, reason = classify_intent_from_text(
         normalized_text=normalized_text,
@@ -141,10 +152,76 @@ def route_multimodal_query(
         intent, (False, False, False, "general")
     )
 
+    # Honor specific aspect requests detected from the instruction
+    if mode_result.requested_crop:
+        m1 = True
+    if mode_result.requested_disease:
+        m2 = True
+
+    needs_fruit_counting = bool(
+        mode_result.requested_fruit_count
+        or intent == Intent.COUNT_FRUITS
+        or intent == Intent.FULL_PLANT_ANALYSIS
+    )
+    needs_kernel_fill = bool(
+        mode_result.requested_kernel_fill
+        or intent == Intent.ASSESS_KERNEL_FILL
+    )
+    needs_cob_fill_advisor = bool(
+        has_visual
+        and mode_result.requested_cob_fill_advisor
+        and intent != Intent.COUNT_CORN_COBS
+    )
+    needs_model3 = bool(
+        mode_result.requested_phenotyping
+        or (needs_kernel_fill and not needs_cob_fill_advisor)
+        or intent == Intent.CORN_PHENOTYPING
+        or (intent == Intent.ASSESS_KERNEL_FILL and not needs_cob_fill_advisor)
+    )
+    needs_model3_1 = bool(
+        mode_result.requested_cob_count
+        or intent == Intent.COUNT_CORN_COBS
+    )
+    if needs_model3_1:
+        active_context["model3_1_target_class"] = resolve_model3_1_target_class(query_text)
+
+    # Disambiguate: explicit cob-fill / half-filled corn queries skip irrelevant leaf Model 1/2
+    # unless the user explicitly requested crop identification or foliar disease diagnosis.
+    if needs_cob_fill_advisor and not (
+        mode_result.requested_crop
+        or mode_result.requested_disease
+        or mode_result.requested_treatment
+    ):
+        m1 = False
+        m2 = False
+        rag = False
+
+    # Disambiguate: "Identify the plant and count how many corns are visible"
+    # keeps crop ID (m1) + cob counting (needs_model3_1) without triggering unrelated M2
+    if mode_result.requested_cob_count and not mode_result.requested_disease and intent != Intent.FULL_PLANT_ANALYSIS:
+        if not (mode_result.requested_treatment or entities.action in ("treatment", "diagnosis")):
+            m2 = False
+
+    if intent == Intent.FULL_PLANT_ANALYSIS:
+        m1 = True
+        m2 = True
+        needs_fruit_counting = True
+
+    needs_phenotyping = bool(
+        needs_fruit_counting
+        or needs_kernel_fill
+        or needs_model3
+        or needs_model3_1
+        or needs_cob_fill_advisor
+    )
+
     # If visual result is ALREADY provided, ML inference was already run
     if visual_result:
         m1 = False
         m2 = False
+        needs_model3 = False
+        needs_model3_1 = False
+        needs_cob_fill_advisor = False
 
     clarification_msg = None
     if needs_clarification:
@@ -166,7 +243,13 @@ def route_multimodal_query(
         entities=entities,
         needs_model1=m1,
         needs_model2=m2,
+        needs_model3=needs_model3,
+        needs_model3_1=needs_model3_1,
+        needs_cob_fill_advisor=needs_cob_fill_advisor,
         needs_rag=rag,
+        needs_fruit_counting=needs_fruit_counting,
+        needs_kernel_fill=needs_kernel_fill,
+        needs_phenotyping=needs_phenotyping,
         target_knowledge_domain=domain,
         needs_clarification=needs_clarification,
         clarification_reason=reason,
@@ -208,7 +291,13 @@ def route_query(query: Union[str, dict[str, Any]]) -> dict[str, Any]:
         "visible_cards": result.visible_cards,
         "needs_model1": result.needs_model1,
         "needs_model2": result.needs_model2,
+        "needs_model3": result.needs_model3,
+        "needs_model3_1": result.needs_model3_1,
+        "needs_cob_fill_advisor": result.needs_cob_fill_advisor,
         "needs_rag": result.needs_rag,
+        "needs_fruit_counting": result.needs_fruit_counting,
+        "needs_kernel_fill": result.needs_kernel_fill,
+        "needs_phenotyping": result.needs_phenotyping,
         "entities": result.entities.to_dict(),
         "normalized_text": result.normalized_text,
         "needs_clarification": result.needs_clarification,

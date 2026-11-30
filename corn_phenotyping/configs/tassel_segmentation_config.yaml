@@ -1,0 +1,37 @@
+# Configuration for Phase 3B - Tassel Semantic Segmentation Baseline
+model:
+  architecture: "LightweightTasselUNet"
+  in_channels: 3
+  out_channels: 1
+  base_channels: 16
+  channel_schedule: [16, 32, 64, 128]
+  total_parameters: 287233
+
+dataset:
+  train_manifest: "corn_phenotyping/datasets/splits/tassel_mtc303_train.csv"
+  val_manifest: "corn_phenotyping/datasets/splits/tassel_mtc303_val.csv"
+  external_test_manifest: "corn_phenotyping/datasets/splits/tassel_redmi61_external_test.csv"
+  target_size: 256
+  in_memory: true
+  normalization:
+    mean: [0.485, 0.456, 0.406]
+    std: [0.229, 0.224, 0.225]
+
+training:
+  epochs: 15
+  batch_size: 16
+  learning_rate: 0.001
+  min_learning_rate: 0.00001
+  weight_decay: 0.0001
+  optimizer: "AdamW"
+  scheduler: "CosineAnnealingLR"
+  loss: "CombinedBCEDiceLoss"
+  bce_weight: 0.5
+  dice_weight: 0.5
+  random_seed: 42
+  device: "cpu"
+
+checkpoint:
+  save_dir: "corn_phenotyping/segmentation/checkpoints"
+  best_checkpoint_filename: "tassel_unet_best.pt"
+  history_filename: "tassel_training_history.json"

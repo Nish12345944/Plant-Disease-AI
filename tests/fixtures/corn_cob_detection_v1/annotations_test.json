@@ -1,0 +1,136 @@
+{
+  "categories": [
+    {
+      "id": 0,
+      "name": "corn_cob",
+      "supercategory": "corn"
+    }
+  ],
+  "images": [
+    {
+      "id": 269,
+      "file_name": "test_00036.jpg",
+      "width": 750,
+      "height": 1334,
+      "domain": "harvested_multi",
+      "source_group": "m3_seed_manual_train/train_00486.jpg",
+      "cob_count": 4
+    },
+    {
+      "id": 300,
+      "file_name": "test_00043.jpg",
+      "width": 800,
+      "height": 533,
+      "domain": "harvested_single",
+      "source_group": "m3_seed_single_verified",
+      "cob_count": 1
+    },
+    {
+      "id": 302,
+      "file_name": "test_00044.jpg",
+      "width": 194,
+      "height": 259,
+      "domain": "harvested_single",
+      "source_group": "m3_seed_single_verified",
+      "cob_count": 1
+    },
+    {
+      "id": 480,
+      "file_name": "test_00069.jpg",
+      "width": 3264,
+      "height": 2448,
+      "domain": "negative_leaf",
+      "source_group": "corn_leaf_negative",
+      "cob_count": 0
+    },
+    {
+      "id": 505,
+      "file_name": "test_00073.jpg",
+      "width": 2296,
+      "height": 1724,
+      "domain": "negative_produce",
+      "source_group": "neg_cucumber",
+      "cob_count": 0
+    }
+  ],
+  "annotations": [
+    {
+      "id": 547,
+      "image_id": 269,
+      "category_id": 0,
+      "bbox": [
+        71.25,
+        453.56,
+        498.75,
+        86.71
+      ],
+      "area": 43246.61,
+      "iscrowd": 0
+    },
+    {
+      "id": 548,
+      "image_id": 269,
+      "category_id": 0,
+      "bbox": [
+        15.0,
+        540.27,
+        581.25,
+        93.38
+      ],
+      "area": 54277.12,
+      "iscrowd": 0
+    },
+    {
+      "id": 549,
+      "image_id": 269,
+      "category_id": 0,
+      "bbox": [
+        33.75,
+        626.98,
+        562.5,
+        86.71
+      ],
+      "area": 48774.38,
+      "iscrowd": 0
+    },
+    {
+      "id": 550,
+      "image_id": 269,
+      "category_id": 0,
+      "bbox": [
+        56.25,
+        713.69,
+        532.5,
+        133.4
+      ],
+      "area": 71035.5,
+      "iscrowd": 0
+    },
+    {
+      "id": 610,
+      "image_id": 300,
+      "category_id": 0,
+      "bbox": [
+        200.0,
+        110.0,
+        420.0,
+        201.0
+      ],
+      "area": 84420.0,
+      "iscrowd": 0
+    },
+    {
+      "id": 612,
+      "image_id": 302,
+      "category_id": 0,
+      "bbox": [
+        46.0,
+        0.0,
+        105.0,
+        223.0
+      ],
+      "area": 23415.0,
+      "iscrowd": 0
+    }
+  ]
+}

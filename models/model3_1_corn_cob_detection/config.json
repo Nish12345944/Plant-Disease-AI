@@ -1,0 +1,17 @@
+{
+  "model_name": "YOLOX-S Corn Cob, Tomato & Apple Detector (Model 3.1 v4)",
+  "architecture": "yolox_s",
+  "num_classes": 3,
+  "class_names": [
+    "corn_cob",
+    "tomato",
+    "apple"
+  ],
+  "input_size": 800,
+  "input_format": "BGR_0_255",
+  "conf_thresh": 0.32,
+  "nms_iou": 0.45,
+  "best_epoch": 45,
+  "pretrained_from": "models\\model3_1_corn_cob_detection\\best_model.pt",
+  "trained_at_utc": "2026-11-30T05:41:29.923670Z"
+}

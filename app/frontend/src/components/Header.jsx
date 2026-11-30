@@ -26,17 +26,15 @@ export default function Header({
         {/* Device & Model Status Pill */}
         <div 
           className="status-pill" 
-          title={`Backend: ${backendStatus?.service || 'Alexa Farms API'} | Device: ${backendStatus?.device || 'CPU'} | Model 1: ${backendStatus?.models?.model1?.available ? 'Available' : 'Checkpoint not mounted'}`}
+          title={`Backend: ${backendStatus?.service || 'Alexa Farms API'} | Device: ${backendStatus?.device || 'CPU'} | Model 1: ${backendStatus?.models?.model1?.available ? 'Available' : 'Missing'} | Model 2 V4: ${backendStatus?.models?.model2?.available ? 'Available' : 'Missing'} | Model 3: ${backendStatus?.models?.model3?.available ? 'Available' : 'Missing'} | Model 3.1: ${backendStatus?.models?.model3_1?.available ? 'Available' : 'Missing'}`}
         >
           <Cpu size={14} color="var(--primary-emerald)" />
           <span>
-            Model 1: {!backendStatus 
+            {!backendStatus 
               ? 'Connecting...' 
-              : backendStatus.models?.model1?.loaded 
-                ? `Ready (${backendStatus.device?.includes('CUDA') ? 'GPU' : 'CPU'})` 
-                : backendStatus.models?.model1?.available 
-                  ? `Standby (${backendStatus.device?.includes('CUDA') ? 'GPU' : 'CPU'})` 
-                  : 'Unavailable (No Checkpoint)'}
+              : backendStatus.models?.model1?.available 
+                ? `M1/M2/M3/M3.1 Ready (${backendStatus.device?.includes('CUDA') ? 'GPU' : 'CPU'})` 
+                : 'Models Unavailable'}
           </span>
         </div>
 

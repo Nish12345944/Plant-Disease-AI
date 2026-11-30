@@ -2554,4 +2554,225 @@ a.source-citation-badge:hover {
   color: var(--primary-emerald);
 }
 
+/* --------------------------------------------------------------------------
+   CORN PHENOTYPING MODEL 3 STYLES
+   -------------------------------------------------------------------------- */
+.header-badges-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.model-selected-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: var(--radius-full);
+  padding: 2px 9px;
+}
+
+.model3-card {
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.model3-card.unsuitable {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.m3-status-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+}
+
+.m3-status-pill.ok {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.m3-status-pill.warn {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.m3-status-pill.err {
+  color: #fb7185;
+  background: rgba(244, 63, 94, 0.14);
+}
+
+.m3-warning-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  color: #fde68a;
+  font-size: 0.83rem;
+}
+
+.mb-sm {
+  margin-bottom: 10px;
+}
+
+.mt-sm {
+  margin-top: 8px;
+}
+
+.m3-visuals-section {
+  margin-bottom: 12px;
+}
+
+.m3-visuals-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.m3-visuals-grid.two-col {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+
+.m3-visuals-grid.one-col {
+  grid-template-columns: 1fr;
+}
+
+.m3-img-box {
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.m3-img-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding: 5px 9px;
+  background: rgba(15, 23, 42, 0.8);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.m3-preview-img {
+  width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+  display: block;
+}
+
+.m3-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 8px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.m3-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.m3-legend-item i,
+.m3-row-label i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.m3-metric-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.m3-kpi-card {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.m3-kpi-label {
+  font-size: 0.71rem;
+  color: var(--text-secondary);
+}
+
+.m3-kpi-value {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.m3-kpi-sub {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #34d399;
+}
+
+.m3-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  margin-bottom: 10px;
+}
+
+.m3-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  text-align: left;
+}
+
+.m3-table th {
+  background: rgba(15, 23, 42, 0.7);
+  color: var(--text-secondary);
+  font-weight: 600;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.m3-table td {
+  padding: 6px 9px;
+  border-bottom: 1px solid rgba(30, 41, 59, 0.6);
+  color: var(--text-primary);
+}
+
+.m3-table tr.row-absent td {
+  color: var(--text-muted);
+}
+
+.m3-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.text-amber-warn {
+  color: #fbbf24 !important;
+}
+
+.m3-limits-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 8px;
+}
+
 

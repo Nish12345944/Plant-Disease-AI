@@ -1,0 +1,15 @@
+{
+  "model_name": "YOLOX-S Corn Cob Detector (Model 3.1)",
+  "architecture": "yolox_s",
+  "num_classes": 1,
+  "class_names": [
+    "corn_cob"
+  ],
+  "input_size": 640,
+  "input_format": "BGR_0_255",
+  "conf_thresh": 0.32,
+  "nms_iou": 0.35,
+  "best_epoch": 16,
+  "pretrained_from": "models\\pretrained\\yolox_s.pth",
+  "trained_at_utc": "2026-11-26T08:56:23.273040Z"
+}

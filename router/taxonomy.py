@@ -13,7 +13,7 @@ from typing import Any, Optional
 
 
 class Intent(str, Enum):
-    """The 12 official intent classes for query understanding."""
+    """The official intent classes for query understanding."""
     IDENTIFY_CROP = "IDENTIFY_CROP"                   # What crop / plant is this?
     CHECK_HEALTH = "CHECK_HEALTH"                     # Is the plant healthy / normal?
     DIAGNOSE_PLANT = "DIAGNOSE_PLANT"                 # What happened / what's wrong with plant?
@@ -24,6 +24,11 @@ class Intent(str, Enum):
     PREVENTION = "PREVENTION"                         # How to prevent / stop recurrence / protect?
     GENERAL_PLANT_INFO = "GENERAL_PLANT_INFO"         # General cultivation / care / info about crop?
     FOLLOW_UP = "FOLLOW_UP"                           # Contextual follow-up to prior diagnosis
+    COUNT_FRUITS = "COUNT_FRUITS"                     # Count visible fruits on plant / video
+    COUNT_CORN_COBS = "COUNT_CORN_COBS"               # Model 3.1 dedicated corn cob detection & counting
+    ASSESS_KERNEL_FILL = "ASSESS_KERNEL_FILL"         # Evaluate corn ear kernel-fill percentage
+    CORN_PHENOTYPING = "CORN_PHENOTYPING"             # Corn ear/part/seed/damage segmentation & counting
+    FULL_PLANT_ANALYSIS = "FULL_PLANT_ANALYSIS"       # Combined plant id + disease + fruit count
     AMBIGUOUS = "AMBIGUOUS"                           # Low confidence / unclear intent
     INSUFFICIENT_INFORMATION = "INSUFFICIENT_INFO"   # Missing critical data (e.g. query needs image)
 
@@ -48,6 +53,11 @@ INTENT_ROUTING_MAP = {
     Intent.PREVENTION: (True, True, True, "prevention_guidelines"),
     Intent.GENERAL_PLANT_INFO: (True, False, True, "general_agronomy"),
     Intent.FOLLOW_UP: (True, True, True, "contextual_follow_up"),
+    Intent.COUNT_FRUITS: (False, False, False, "fruit_counting"),
+    Intent.COUNT_CORN_COBS: (False, False, False, "corn_cob_counting"),
+    Intent.ASSESS_KERNEL_FILL: (False, False, False, "kernel_fill_assessment"),
+    Intent.CORN_PHENOTYPING: (False, False, False, "corn_phenotyping"),
+    Intent.FULL_PLANT_ANALYSIS: (True, True, True, "comprehensive_plant_analysis"),
     Intent.AMBIGUOUS: (False, False, False, "clarification"),
     Intent.INSUFFICIENT_INFORMATION: (False, False, False, "clarification"),
 }
@@ -86,13 +96,28 @@ class QueryUnderstandingResult:
     needs_model1: bool = False
     needs_model2: bool = False
     needs_rag: bool = False
+    needs_fruit_counting: bool = False
+    needs_kernel_fill: bool = False
+    needs_phenotyping: bool = False
+    needs_model3: bool = False
+    needs_model3_1: bool = False
+    needs_cob_fill_advisor: bool = False
     target_knowledge_domain: str = "general"
     needs_clarification: bool = False
     clarification_reason: Optional[str] = None
     suggested_clarification: Optional[str] = None
     context: dict[str, Any] = field(default_factory=dict)
     response_mode: str = "media_default_analysis"
-    visible_cards: dict[str, bool] = field(default_factory=lambda: {"crop": True, "disease": True, "treatment": True})
+    visible_cards: dict[str, bool] = field(default_factory=lambda: {
+        "crop": True,
+        "disease": True,
+        "treatment": True,
+        "fruit_count": False,
+        "kernel_fill": False,
+        "phenotyping": False,
+        "cob_count": False,
+        "cob_fill_analysis": False,
+    })
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -106,7 +131,13 @@ class QueryUnderstandingResult:
             "routing_decision": {
                 "needs_model1": self.needs_model1,
                 "needs_model2": self.needs_model2,
+                "needs_model3": self.needs_model3,
+                "needs_model3_1": self.needs_model3_1,
+                "needs_cob_fill_advisor": self.needs_cob_fill_advisor,
                 "needs_rag": self.needs_rag,
+                "needs_fruit_counting": self.needs_fruit_counting,
+                "needs_kernel_fill": self.needs_kernel_fill,
+                "needs_phenotyping": self.needs_phenotyping,
                 "target_knowledge_domain": self.target_knowledge_domain,
             },
             "needs_clarification": self.needs_clarification,

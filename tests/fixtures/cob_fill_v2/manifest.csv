@@ -1,0 +1,2 @@
+split,image_file,mask_file,raw_split,orig_file,width,height,filled_px,empty_px,diseased_px,total_cob_px,filled_pct,empty_pct,diseased_pct,has_filled,has_empty,has_diseased,sha256,dhash_hex
+test,cobfill_test_0008.jpg,cobfill_test_0008.png,train,imgi_168_corn-rot-disease-ear-33752612_jpg.rf.5KIh10xOxxyDPomprSNF.jpg,800,474,94893,515,20661,116069,81.756,0.444,17.801,1,1,1,a291bb727e12a5198df8734070502d5a8ad1c0b06f3f2fae51be0509eead4b53,e3765bfefef8e0d3

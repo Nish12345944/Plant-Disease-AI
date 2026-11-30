@@ -21,6 +21,8 @@ data/downloads/
 data/external/
 !data/external/model1_expansion/README.md
 data/processed/
+corn_phenotyping/datasets/
+corn_phenotyping/outputs/
 
 # Runtime / logs / temp media
 *.log
@@ -54,3 +56,4 @@ app/frontend/dist/
 # OS
 .DS_Store
 Thumbs.db
+node_modules

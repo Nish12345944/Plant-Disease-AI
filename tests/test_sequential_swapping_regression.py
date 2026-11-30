@@ -64,7 +64,7 @@ def run_suite():
     # Test 2: Diseased Banana (Anthracnose) Full E2E Pipeline
     # -------------------------------------------------------------------------
     print("\n[TEST 2] Testing Diseased Banana Leaf (Anthracnose)...")
-    banana_dis_path = PROJECT_ROOT / "data" / "processed" / "model2_dataset" / "model2_retraining_v2-20261116T050512Z-1-001" / "model2_retraining_v2" / "test" / "banana" / "anthracnose" / "imgi_381_1_anthracnose1.jpg"
+    banana_dis_path = PROJECT_ROOT / "tests" / "fixtures" / "model2_banana" / "anthracnose" / "imgi_381_1_anthracnose1.jpg"
     with open(banana_dis_path, "rb") as f:
         dis_bytes = f.read()
 
@@ -97,7 +97,7 @@ def run_suite():
     # Test 3: Healthy Banana Foliage
     # -------------------------------------------------------------------------
     print("\n[TEST 3] Testing Healthy Banana Leaf...")
-    banana_hlth_path = PROJECT_ROOT / "data" / "processed" / "model2_dataset" / "model2_retraining_v2-20261116T050512Z-1-001" / "model2_retraining_v2" / "test" / "banana" / "healthy" / "de4e5826f1_imgi_240_images.jpg"
+    banana_hlth_path = PROJECT_ROOT / "tests" / "fixtures" / "model2_banana" / "healthy" / "de4e5826f1_imgi_240_images.jpg"
     with open(banana_hlth_path, "rb") as f:
         hlth_bytes = f.read()
 

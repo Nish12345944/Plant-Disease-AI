@@ -1,0 +1,1 @@
+epoch,lr,train_loss,iou_loss,obj_loss,cls_loss,val_mAP50,val_mAP50_95,val_f1,val_precision,val_recall,val_exact_count_acc,val_count_mae,val_neg_fp_rate,epoch_sec

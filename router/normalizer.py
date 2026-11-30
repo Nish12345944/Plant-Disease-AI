@@ -88,9 +88,16 @@ CROP_SPELLING_MAP = {
     
     "makka": "corn",
     "makki": "corn",
+    "makke": "corn",
+    "makkai": "corn",
     "bhutta": "corn",
+    "bhutte": "corn",
+    "bhutton": "corn",
+    "bhutto": "corn",
     "chhalli": "corn",
+    "challi": "corn",
     "maize": "corn",
+    "corns": "corn",
     
     "angoor": "grape",
     "angur": "grape",
@@ -164,6 +171,22 @@ TERM_NORMALIZATION_MAP = {
     "kide": "pests",
     "kida": "pest",
 
+    # Counting & Visual Query Terms (Hinglish & Plurals)
+    "gino": "count",
+    "gin": "count",
+    "ginti": "count",
+    "counting": "count",
+    "kitne": "how many",
+    "kitna": "how many",
+    "kitni": "how many",
+    "dikhai": "visible",
+    "dikhte": "visible",
+    "dikh": "visible",
+    "dikha": "show",
+    "batao": "tell",
+    "photo": "image",
+    "tasveer": "image",
+
     # Actions, Intent & Questions
     "bimari": "disease",
     "bimaari": "disease",
@@ -208,9 +231,11 @@ def normalize_text(text: str) -> Tuple[str, str]:
     
     # Distinct Hinglish markers (unambiguous Hindi words)
     strong_hinglish_markers = {
-        "kya", "hua", "karu", "kare", "patte", "patta", "patti", "bimari", "ilaj", 
-        "dawai", "sukh", "rhe", "raha", "rahi", "hai", "kaise", "mera", 
-        "gya", "gaya", "mein", "peele", "peela", "bhura", "keede", "upchar", "bachav"
+        "kya", "hua", "karu", "kare", "patte", "patta", "patti", "bimari", "ilaj",
+        "dawai", "sukh", "rhe", "raha", "rahi", "hai", "hain", "kaise", "mera",
+        "gya", "gaya", "mein", "peele", "peela", "bhura", "keede", "upchar", "bachav",
+        "bhutta", "bhutte", "bhutton", "makka", "makke", "makkai", "chhalli",
+        "kitne", "kitna", "kitni", "gino", "batao", "dikh", "dikhai", "sabhi",
     }
     tokens = set(re.findall(r"\b[a-z0-9]+\b", raw_clean))
     is_hinglish = bool(tokens & strong_hinglish_markers) or (" me " in f" {raw_clean} " and (" ilaj " in f" {raw_clean} " or " bimari " in f" {raw_clean} "))

@@ -1,0 +1,116 @@
+# Integrated Corn Phenotyping Model 3 Configuration
+# Single shared-backbone multi-head architecture with source-aware masked losses.
+
+version: "1.0.0"
+model_name: "corn_model3_unified_v1"
+
+dataset:
+  root: "corn_phenotyping/datasets/processed/corn_model3_unified_v1"
+  image_size: 512
+  num_classes: 13
+  classes:
+    - plant                  # 0
+    - ear                    # 1
+    - filled_region          # 2
+    - empty_region           # 3
+    - underdeveloped_region  # 4
+    - kernel                 # 5 (kept strictly separate from filled_region)
+    - damaged_region         # 6
+    - disease_region         # 7
+    - leaf                   # 8
+    - stem                   # 9
+    - silk                   # 10
+    - tassel                 # 11
+    - husk                   # 12
+
+heads:
+  plant_parts:
+    classes: ["leaf", "stem", "silk", "tassel", "husk"]
+    detect_classes: []  # Extensible: add "plant" when plant annotations become available
+  ear_instances:
+    classes: ["ear"]
+    detect_classes: ["ear"]
+  seed_regions:
+    classes: ["filled_region", "empty_region", "underdeveloped_region", "kernel"]
+  pathology:
+    classes: ["damaged_region", "disease_region"]
+
+architecture:
+  backbone: "efficientnet_b0"
+  pretrained: true
+  fpn_channels: 128
+  enable_plant_head: false  # Disabled in v1 (0 plant annotations across splits); keep extensible
+  fcos_strides: [8, 16, 32]
+  fcos_scale_ranges:
+    - [0, 112]
+    - [112, 240]
+    - [240, 100000]
+
+training:
+  seed: 42
+  epochs: 20
+  batch_size: 4
+  grad_accum_steps: 2
+  num_workers: 4
+  prefetch_factor: 2
+  persistent_workers: true
+  cudnn_benchmark: true
+  activation_checkpointing: true
+  log_interval: 50
+  learning_rate: 0.0003
+  weight_decay: 0.0001
+  warmup_epochs: 3
+  early_stopping_patience: 12
+  amp: true
+  checkpoint_dir: "corn_phenotyping/segmentation/checkpoints"
+  best_checkpoint_name: "corn_model3_unified_best.pt"
+  last_checkpoint_name: "corn_model3_unified_last.pt"
+  log_dir: "logs/model3_unified"
+
+loss_weights:
+  seg_plant_parts: 1.0
+  seg_ear: 1.5
+  seg_seed_regions: 2.0
+  seg_pathology: 1.5
+  det_ear: 1.5
+  det_plant: 0.0
+
+evaluation:
+  exclude_from_headline_metrics: ["plant", "kernel"]
+  test_excluded_classes: ["plant", "kernel"]
+
+# Preserved original baseline settings for validation comparison
+baseline_inference:
+  seg_threshold: 0.45
+  ear_det_threshold: 0.35
+  ear_nms_iou: 0.45
+  ear_min_cls_score: 0.0
+  seed_mutual_exclusion: false
+
+# Preserved previous validation-tuned candidate for comparison
+previous_tuned_inference:
+  seg_threshold: 0.45
+  ear_det_threshold: 0.48
+  ear_nms_iou: 0.25
+  ear_min_cls_score: 0.40
+  seed_mutual_exclusion: true
+
+# Best validation-tuned inference settings (tuned strictly on val split)
+inference:
+  seg_threshold: 0.45
+  ear_det_threshold: 0.42
+  ear_nms_iou: 0.25
+  ear_min_cls_score: 0.40
+  plant_det_threshold: 0.40
+  seed_mutual_exclusion: true
+  seed_thresholds:
+    filled_region: 0.45
+    empty_region: 0.70
+    underdeveloped_region: 0.50
+  min_ear_area_px: 150
+  min_assessable_seed_px: 40
+  tracking:
+    iou_threshold: 0.30
+    max_lost_frames: 15
+    min_hits_to_confirm: 2
+    max_centroid_distance: 0.18

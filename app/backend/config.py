@@ -60,6 +60,36 @@ if _env_crop_disease_map:
 else:
     CROP_DISEASE_MAPPING = (PROJECT_ROOT / "models" / "model2_retrained_v4" / "crop_disease_mapping.json").resolve()
 
+# Model 3 Paths (Unified Corn Phenotyping Model 3 - Epoch 20 Best Checkpoint)
+MODEL3_CONFIG = _resolve_model_path(
+    "MODEL3_CONFIG",
+    PROJECT_ROOT / "corn_phenotyping" / "configs" / "model3_unified.yaml",
+)
+MODEL3_CHECKPOINT = _resolve_model_path(
+    "MODEL3_CHECKPOINT",
+    PROJECT_ROOT / "corn_phenotyping" / "segmentation" / "checkpoints" / "run_v1_retrain_20261125" / "corn_model3_unified_best.pt",
+)
+
+# Model 3.1 Paths (YOLOX-S Dedicated Corn Cob Detector & Counter)
+MODEL3_1_CONFIG = _resolve_model_path(
+    "MODEL3_1_CONFIG",
+    PROJECT_ROOT / "models" / "model3_1_corn_cob_detection" / "config.json",
+)
+MODEL3_1_CHECKPOINT = _resolve_model_path(
+    "MODEL3_1_CHECKPOINT",
+    PROJECT_ROOT / "models" / "model3_1_corn_cob_detection" / "best_model.pt",
+)
+
+# Model 3 Cob-Fill v2 Paths (4-class filled / empty / diseased cob segmentation + agronomic advisor)
+MODEL3_COB_FILL_V2_CONFIG = _resolve_model_path(
+    "MODEL3_COB_FILL_V2_CONFIG",
+    PROJECT_ROOT / "models" / "model3_cob_fill_v2" / "config.json",
+)
+MODEL3_COB_FILL_V2_CHECKPOINT = _resolve_model_path(
+    "MODEL3_COB_FILL_V2_CHECKPOINT",
+    PROJECT_ROOT / "models" / "model3_cob_fill_v2" / "best_model.pt",
+)
+
 # Deployment & Memory Tuning Flags
 EAGER_LOAD_MODELS = os.environ.get("EAGER_LOAD_MODELS", "false").lower() in ("true", "1", "yes")
 WHISPER_MODEL_SIZE = os.environ.get("WHISPER_MODEL_SIZE", "tiny")

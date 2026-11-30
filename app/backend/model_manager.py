@@ -53,8 +53,13 @@ def get_process_rss_mb() -> float:
 
 
 def release_memory():
-    """Trigger Python garbage collection and release freed C-heap memory back to the kernel."""
+    """Trigger Python garbage collection, release freed C-heap memory, and clear CUDA cache."""
     gc.collect()
+    try:
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
     try:
         import ctypes
         libc = ctypes.CDLL("libc.so.6")
@@ -64,7 +69,7 @@ def release_memory():
 
 
 class SharedModelManager:
-    """Centralized thread-safe singleton manager for Model 1 and Model 2 V4."""
+    """Centralized thread-safe singleton manager for Model 1, Model 2 V4, and Model 3."""
 
     _instance: Optional["SharedModelManager"] = None
     _init_lock = threading.Lock()
@@ -86,6 +91,9 @@ class SharedModelManager:
         self._idx_to_class: Optional[dict[int, str]] = None
         self._class_to_idx: Optional[dict[str, int]] = None
         self._model2_v4: Optional[Any] = None
+        self._model3: Optional[Any] = None
+        self._model3_1: Optional[Any] = None
+        self._model3_cob_fill: Optional[Any] = None
         self._sequential_swapping: bool = os.environ.get(
             "SEQUENTIAL_MODEL_SWAPPING", "true"
         ).lower() in ("true", "1", "yes")
@@ -112,6 +120,18 @@ class SharedModelManager:
         return self._model2_v4 is not None
 
     @property
+    def is_model3_loaded(self) -> bool:
+        return self._model3 is not None
+
+    @property
+    def is_model3_1_loaded(self) -> bool:
+        return self._model3_1 is not None
+
+    @property
+    def is_model3_cob_fill_loaded(self) -> bool:
+        return self._model3_cob_fill is not None
+
+    @property
     def model1(self) -> Optional[nn.Module]:
         return self._model1
 
@@ -127,9 +147,26 @@ class SharedModelManager:
     def model2(self) -> Optional[Any]:
         return self._model2_v4
 
+    @property
+    def model3(self) -> Optional[Any]:
+        return self._model3
+
+    @property
+    def model3_1(self) -> Optional[Any]:
+        return self._model3_1
+
+    @property
+    def model3_cob_fill(self) -> Optional[Any]:
+        return self._model3_cob_fill
+
     def get_model1(self) -> Tuple[nn.Module, dict[int, str], dict[str, int]]:
         """Retrieve or initialize the cached Model 1 neural network (guaranteed singleton)."""
         if self._model1 is None:
+            if self._sequential_swapping:
+                self.unload_model2()
+                self.unload_model3()
+                self.unload_model3_1()
+                self.unload_model3_cob_fill()
             with self._lock:
                 if self._model1 is None:
                     from app.backend.config import (
@@ -176,6 +213,11 @@ class SharedModelManager:
     def get_model2(self) -> Any:
         """Retrieve or initialize the cached Model 2 V4 classifier (guaranteed singleton)."""
         if self._model2_v4 is None:
+            if self._sequential_swapping:
+                self.unload_model1()
+                self.unload_model3()
+                self.unload_model3_1()
+                self.unload_model3_cob_fill()
             with self._lock:
                 if self._model2_v4 is None:
                     from app.backend.config import (
@@ -247,6 +289,192 @@ class SharedModelManager:
                     f"(Reclaimed: {rss_before - rss_after:.1f} MB)"
                 )
 
+    def get_model3(self) -> Any:
+        """Retrieve or initialize the cached Model 3 corn phenotyping predictor (guaranteed singleton)."""
+        if self._model3 is None:
+            if self._sequential_swapping:
+                self.unload_model1()
+                self.unload_model2()
+                self.unload_model3_1()
+                self.unload_model3_cob_fill()
+                self.unload_whisper()
+            with self._lock:
+                if self._model3 is None:
+                    from app.backend.config import (
+                        DEVICE,
+                        DEVICE_NAME,
+                        MODEL3_CHECKPOINT,
+                        MODEL3_CONFIG,
+                    )
+                    from corn_phenotyping.phenotyping.unified_inference import UnifiedCornModel3Predictor
+
+                    if not MODEL3_CHECKPOINT.exists():
+                        raise FileNotFoundError(
+                            f"Model 3 checkpoint not found at: '{MODEL3_CHECKPOINT}'."
+                        )
+
+                    rss_before = get_process_rss_mb()
+                    logger.info(
+                        f"[MODEL_MANAGER] Loading Model 3 from {MODEL3_CHECKPOINT} onto {DEVICE_NAME}... "
+                        f"(RSS before: {rss_before:.1f} MB)"
+                    )
+                    t0 = time.time()
+
+                    m3 = UnifiedCornModel3Predictor(
+                        config_path=MODEL3_CONFIG,
+                        checkpoint_path=MODEL3_CHECKPOINT,
+                        device=str(DEVICE),
+                    )
+                    if not m3.is_ready:
+                        raise RuntimeError(f"Model 3 failed to initialize from {MODEL3_CHECKPOINT}.")
+
+                    self._model3 = m3
+
+                    release_memory()
+                    rss_after = get_process_rss_mb()
+                    logger.info(
+                        f"[MODEL_MANAGER] Model 3 loaded in {time.time()-t0:.2f}s. "
+                        f"RSS after: {rss_after:.1f} MB (Delta: +{rss_after - rss_before:.1f} MB)"
+                    )
+        return self._model3
+
+    def unload_model3(self) -> None:
+        """Completely release Model 3 phenotyping model and free resident + VRAM memory."""
+        with self._lock:
+            if self._model3 is not None:
+                rss_before = get_process_rss_mb()
+                if hasattr(self._model3, "model"):
+                    self._model3.model = None
+                self._model3 = None
+                release_memory()
+                rss_after = get_process_rss_mb()
+                logger.info(
+                    f"[MODEL_MANAGER] Model 3 unloaded. RSS: {rss_before:.1f} MB -> {rss_after:.1f} MB "
+                    f"(Reclaimed: {rss_before - rss_after:.1f} MB)"
+                )
+
+    def get_model3_1(self) -> Any:
+        """Retrieve or initialize cached Model 3.1 (YOLOX-S Corn Cob Detector) singleton."""
+        if self._model3_1 is None:
+            if self._sequential_swapping:
+                self.unload_model1()
+                self.unload_model2()
+                self.unload_model3()
+                self.unload_model3_cob_fill()
+                self.unload_whisper()
+            with self._lock:
+                if self._model3_1 is None:
+                    from app.backend.config import (
+                        DEVICE,
+                        DEVICE_NAME,
+                        MODEL3_1_CHECKPOINT,
+                        MODEL3_1_CONFIG,
+                    )
+                    from corn_phenotyping.phenotyping.cob_counter import CornCobDetectorPredictor
+
+                    if not MODEL3_1_CHECKPOINT.exists():
+                        raise FileNotFoundError(
+                            f"Model 3.1 checkpoint not found at: '{MODEL3_1_CHECKPOINT}'."
+                        )
+
+                    rss_before = get_process_rss_mb()
+                    logger.info(
+                        f"[MODEL_MANAGER] Loading Model 3.1 from {MODEL3_1_CHECKPOINT} onto {DEVICE_NAME}... "
+                        f"(RSS before: {rss_before:.1f} MB)"
+                    )
+                    t0 = time.time()
+                    m31 = CornCobDetectorPredictor(
+                        checkpoint_path=MODEL3_1_CHECKPOINT,
+                        config_path=MODEL3_1_CONFIG,
+                        device=str(DEVICE),
+                    )
+                    if not m31.is_ready:
+                        raise RuntimeError(f"Model 3.1 failed to initialize from {MODEL3_1_CHECKPOINT}.")
+                    self._model3_1 = m31
+                    release_memory()
+                    rss_after = get_process_rss_mb()
+                    logger.info(
+                        f"[MODEL_MANAGER] Model 3.1 loaded in {time.time()-t0:.2f}s. "
+                        f"RSS after: {rss_after:.1f} MB (Delta: +{rss_after - rss_before:.1f} MB)"
+                    )
+        return self._model3_1
+
+    def unload_model3_1(self) -> None:
+        """Completely release Model 3.1 cob detector and free resident + VRAM memory."""
+        with self._lock:
+            if self._model3_1 is not None:
+                rss_before = get_process_rss_mb()
+                if hasattr(self._model3_1, "model"):
+                    self._model3_1.model = None
+                self._model3_1 = None
+                release_memory()
+                rss_after = get_process_rss_mb()
+                logger.info(
+                    f"[MODEL_MANAGER] Model 3.1 unloaded. RSS: {rss_before:.1f} MB -> {rss_after:.1f} MB "
+                    f"(Reclaimed: {rss_before - rss_after:.1f} MB)"
+                )
+
+    def get_model3_cob_fill(self) -> Any:
+        """Retrieve or initialize the cached Model 3 Cob-Fill v2 segmentation predictor."""
+        if self._model3_cob_fill is None:
+            if self._sequential_swapping:
+                self.unload_model1()
+                self.unload_model2()
+                self.unload_model3()
+                self.unload_model3_1()
+                self.unload_whisper()
+            with self._lock:
+                if self._model3_cob_fill is None:
+                    from app.backend.config import (
+                        DEVICE,
+                        DEVICE_NAME,
+                        MODEL3_COB_FILL_V2_CHECKPOINT,
+                        MODEL3_COB_FILL_V2_CONFIG,
+                    )
+                    from corn_phenotyping.segmentation.cob_fill_net import CobFillV2Predictor
+
+                    if not MODEL3_COB_FILL_V2_CHECKPOINT.exists():
+                        raise FileNotFoundError(
+                            f"Model 3 Cob-Fill v2 checkpoint not found at: '{MODEL3_COB_FILL_V2_CHECKPOINT}'."
+                        )
+
+                    rss_before = get_process_rss_mb()
+                    logger.info(
+                        f"[MODEL_MANAGER] Loading Model 3 Cob-Fill v2 from {MODEL3_COB_FILL_V2_CHECKPOINT} onto {DEVICE_NAME}... "
+                        f"(RSS before: {rss_before:.1f} MB)"
+                    )
+                    t0 = time.time()
+                    cfv2 = CobFillV2Predictor(
+                        checkpoint_path=MODEL3_COB_FILL_V2_CHECKPOINT,
+                        config_path=MODEL3_COB_FILL_V2_CONFIG,
+                        device=str(DEVICE),
+                    )
+                    if not cfv2.is_ready:
+                        raise RuntimeError(f"Model 3 Cob-Fill v2 failed to load from {MODEL3_COB_FILL_V2_CHECKPOINT}.")
+                    self._model3_cob_fill = cfv2
+                    release_memory()
+                    rss_after = get_process_rss_mb()
+                    logger.info(
+                        f"[MODEL_MANAGER] Model 3 Cob-Fill v2 loaded in {time.time()-t0:.2f}s. "
+                        f"RSS after: {rss_after:.1f} MB (Delta: +{rss_after - rss_before:.1f} MB)"
+                    )
+        return self._model3_cob_fill
+
+    def unload_model3_cob_fill(self) -> None:
+        """Completely release Model 3 Cob-Fill v2 predictor and free resident + VRAM memory."""
+        with self._lock:
+            if self._model3_cob_fill is not None:
+                rss_before = get_process_rss_mb()
+                if hasattr(self._model3_cob_fill, "model"):
+                    self._model3_cob_fill.model = None
+                self._model3_cob_fill = None
+                release_memory()
+                rss_after = get_process_rss_mb()
+                logger.info(
+                    f"[MODEL_MANAGER] Model 3 Cob-Fill v2 unloaded. RSS: {rss_before:.1f} MB -> {rss_after:.1f} MB "
+                    f"(Reclaimed: {rss_before - rss_after:.1f} MB)"
+                )
+
     def unload_whisper(self) -> None:
         """Release any cached Whisper speech model instances and free C-heap memory."""
         try:
@@ -256,9 +484,12 @@ class SharedModelManager:
             pass
 
     def unload_all(self) -> None:
-        """Release all neural models (Model 1, Model 2, Whisper) to minimize memory footprint."""
+        """Release all neural models (Model 1, Model 2, Model 3, Model 3.1, Model 3 Cob-Fill v2, Whisper) to minimize memory footprint."""
         self.unload_model1()
         self.unload_model2()
+        self.unload_model3()
+        self.unload_model3_1()
+        self.unload_model3_cob_fill()
         self.unload_whisper()
 
     def get_memory_telemetry(self) -> dict[str, Any]:
@@ -268,6 +499,9 @@ class SharedModelManager:
             "rss_mb": round(rss, 2),
             "model1_loaded": self.is_model1_loaded,
             "model2_loaded": self.is_model2_loaded,
+            "model3_loaded": self.is_model3_loaded,
+            "model3_1_loaded": self.is_model3_1_loaded,
+            "model3_cob_fill_loaded": self.is_model3_cob_fill_loaded,
             "sequential_swapping": self.is_sequential_swapping_enabled,
             "render_limit_mb": 512.0,
             "headroom_mb": round(512.0 - rss, 2),
